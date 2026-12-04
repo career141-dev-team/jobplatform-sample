@@ -1,0 +1,176 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    /* Warm alabaster canvas · obsidian ink · emerald accent */
+    --background: 210 40% 98%;
+    --foreground: 222 47% 11%;
+
+    --card: 0 0% 100%;
+    --card-foreground: 222 47% 11%;
+
+    --border: 214 32% 91%;
+    --input: 213 27% 84%;
+    --ring: 175 84% 30%;
+
+    /* Primary actions: deep obsidian */
+    --primary: 222 47% 11%;
+    --primary-foreground: 0 0% 100%;
+    --primary-soft: 214 32% 95%;
+
+    --secondary: 210 40% 96%;
+    --secondary-foreground: 222 40% 16%;
+
+    --muted: 210 40% 96%;
+    --muted-foreground: 215 22% 38%;
+
+    /* Accent: emerald-teal for verified trust and positive match evidence */
+    --accent: 175 84% 32%;
+    --accent-foreground: 0 0% 100%;
+
+    --destructive: 347 77% 50%;
+    --destructive-foreground: 0 0% 100%;
+    --destructive-soft: 350 100% 97%;
+
+    --success: 160 84% 30%;
+    --success-soft: 160 84% 96%;
+
+    /* Amber reserved for pending / relevant evidence */
+    --warning: 32 95% 39%;
+    --warning-soft: 40 96% 95%;
+
+    --info: 215 70% 42%;
+    --info-soft: 214 90% 96%;
+  }
+
+  .dark {
+    --background: 220 43% 6%;
+    --foreground: 210 40% 96%;
+
+    --card: 221 39% 11%;
+    --card-foreground: 210 40% 96%;
+
+    --border: 217 20% 22%;
+    --input: 217 20% 26%;
+    --ring: 170 70% 45%;
+
+    --primary: 210 40% 96%;
+    --primary-foreground: 222 47% 8%;
+    --primary-soft: 220 30% 16%;
+
+    --secondary: 220 28% 15%;
+    --secondary-foreground: 210 35% 92%;
+
+    --muted: 220 28% 15%;
+    --muted-foreground: 215 20% 65%;
+
+    --accent: 170 70% 45%;
+    --accent-foreground: 220 43% 8%;
+
+    --destructive: 350 80% 62%;
+    --destructive-foreground: 0 0% 100%;
+    --destructive-soft: 350 36% 17%;
+
+    --success: 158 62% 48%;
+    --success-soft: 160 34% 15%;
+
+    --warning: 38 92% 58%;
+    --warning-soft: 36 40% 16%;
+
+    --info: 212 88% 68%;
+    --info-soft: 216 40% 18%;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11", "ss01";
+    letter-spacing: -0.006em;
+  }
+
+  ::selection {
+    @apply bg-accent/20;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    letter-spacing: -0.02em;
+  }
+}
+
+@layer components {
+  /* 11px uppercase micro-label for section / filter / KPI headers */
+  .micro-label {
+    @apply text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground/80;
+  }
+
+  /* All financial and metric numerals align vertically */
+  .tnum {
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum";
+  }
+
+  .surface {
+    @apply rounded-xl border border-border bg-card;
+  }
+
+  .hairline {
+    @apply border-border/70;
+  }
+}
+
+@layer utilities {
+  .scrollbar-thin {
+    scrollbar-width: thin;
+    scrollbar-color: hsl(var(--border)) transparent;
+  }
+  .scrollbar-thin::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  .scrollbar-thin::-webkit-scrollbar-thumb {
+    background-color: hsl(var(--border));
+    border-radius: 999px;
+  }
+  .scrollbar-thin::-webkit-scrollbar-thumb:hover {
+    background-color: hsl(var(--muted-foreground) / 0.4);
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .grid-lines {
+    background-image: radial-gradient(hsl(var(--border)) 1px, transparent 1px);
+    background-size: 18px 18px;
+  }
+  .focus-ring {
+    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:ring-offset-2 focus-visible:ring-offset-background;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}

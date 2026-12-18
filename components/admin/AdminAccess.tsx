@@ -3,6 +3,7 @@
 import * as React from "react";
 import { KeyRound, Plus, ShieldCheck, UserPlus } from "lucide-react";
 import { usePlatformStore } from "@/store/usePlatformStore";
+import { DeviceSessions } from "@/components/shared/DeviceSessions";
 import type { AdminRole } from "@/types";
 import { uid } from "@/lib/utils";
 import {
@@ -228,6 +229,7 @@ export function AdminAccess() {
           <Alert tone="warning">Two-step verification is always required for admin sign-in, including new accounts.</Alert>
         </div>
       </Modal>
+      <DeviceSessions />
     </div>
   );
 }

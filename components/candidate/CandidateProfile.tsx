@@ -15,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { usePlatformStore } from "@/store/usePlatformStore";
+import { DeviceSessions } from "@/components/shared/DeviceSessions";
 import type { Candidate, CandidateEducation, CandidateExperience, CVFile } from "@/types";
 import { formatDate, uid } from "@/lib/utils";
 import { profileCompletion, reviewDue } from "@/lib/profile";
@@ -530,6 +531,7 @@ export function CandidateProfile({ candidate }: { candidate: Candidate }) {
           </Card>
         </div>
       </div>
+      <DeviceSessions />
     </div>
   );
 }

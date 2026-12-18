@@ -17,9 +17,9 @@ import {
   Zap,
 } from "lucide-react";
 import { usePlatformStore } from "@/store/usePlatformStore";
-import { matchCandidateToJob } from "@/lib/matching";
+import { listCompanies, searchJobs, useLoad } from "@/lib/public";
 import { Badge, Card, CardContent, LinkButton, buttonClass } from "@/components/shared/ui";
-import { CompanyBadge, JobCard } from "@/components/shared/JobBits";
+import { JobCard } from "@/components/shared/JobBits";
 import { CollectionStrip } from "@/components/shared/JobSearch";
 import { COUNTRIES } from "@/lib/utils";
 
@@ -30,14 +30,13 @@ export default function HomePage() {
     window.location.href = `/jobs${q ? `?q=${encodeURIComponent(q)}` : ""}`;
   };
 
-  const liveJobs = store.jobs.filter((j) => j.publicationState === "Live");
+  const jobsNow = useLoad(() => searchJobs({ sort: "newest", limit: 12 }), []);
+  const companiesNow = useLoad(() => listCompanies({ limit: 50 }), []);
+  const liveJobs = jobsNow.data?.items ?? [];
+  const liveTotal = jobsNow.data?.total ?? 0;
   const featured = liveJobs.filter((j) => j.featured).slice(0, 3);
-  const latest = [...liveJobs]
-    .sort((a, b) => +new Date(b.publishedAt ?? b.createdAt) - +new Date(a.publishedAt ?? a.createdAt))
-    .slice(0, 6);
-  const candidate = store.candidates.find((c) => c.id === store.session.candidateId);
-  const companies = store.companies.filter((c) => store.jobs.some((j) => j.companyId === c.id && j.publicationState === "Live"));
-  const totalApplications = store.applications.length;
+  const latest = liveJobs.slice(0, 6);
+  const companies = (companiesNow.data?.items ?? []).filter((c) => c.openJobs > 0);
 
   return (
     <div>
@@ -120,10 +119,8 @@ export default function HomePage() {
             </div>
             <div className="divide-y divide-border">
               {[
-                { label: "Live vacancies", value: liveJobs.length, icon: Briefcase, href: "/jobs" },
-                { label: "Verified employers", value: store.companies.filter((c) => c.verified).length, icon: BadgeCheck, href: "/companies" },
-                { label: "Applications submitted", value: totalApplications, icon: Users, href: "/auth?intent=candidate" },
-                { label: "Districts covered", value: 4, icon: MapPin, href: "/jobs" },
+                { label: "Live vacancies", value: liveTotal, icon: Briefcase, href: "/jobs" },
+                { label: "Employers", value: companiesNow.data?.total ?? 0, icon: Users, href: "/companies" },
               ].map((stat) => (
                 <Link
                   key={stat.label}
@@ -172,15 +169,9 @@ export default function HomePage() {
             <section>
               <div className="mb-3 flex items-end justify-between gap-3">
                 <div>
-                  <p className="micro-label">{candidate ? "Ranked for you" : "Featured"}</p>
-                  <h2 className="mt-1 text-[17px] font-semibold tracking-[-0.02em]">
-                    {candidate ? `Recommended for ${candidate.name.split(" ")[0]}` : "Roles worth a closer look"}
-                  </h2>
-                  <p className="mt-0.5 text-[11px] text-muted-foreground">
-                    {candidate
-                      ? "Ordered by explained requirement alignment — never a hidden score."
-                      : "Selected by employers across logistics, technology and financial services."}
-                  </p>
+                  <p className="micro-label">Featured</p>
+                  <h2 className="mt-1 text-[17px] font-semibold tracking-[-0.02em]">Roles worth a closer look</h2>
+                  <p className="mt-0.5 text-[11px] text-muted-foreground">Selected by employers across the country.</p>
                 </div>
                 <Link
                   href="/jobs"
@@ -190,17 +181,8 @@ export default function HomePage() {
                 </Link>
               </div>
               <div className="grid gap-2">
-                {(candidate
-                  ? [...liveJobs]
-                      .sort((a, b) => matchCandidateToJob(b, candidate).score - matchCandidateToJob(a, candidate).score)
-                      .slice(0, 4)
-                  : featured
-                ).map((job) => (
-                  <JobCard
-                    key={job.id}
-                    job={job}
-                    matchScore={candidate ? matchCandidateToJob(job, candidate).score : undefined}
-                  />
+                {(featured.length ? featured : latest.slice(0, 3)).map((job) => (
+                  <JobCard key={job.id} job={job} />
                 ))}
               </div>
             </section>
@@ -245,7 +227,7 @@ export default function HomePage() {
                   <h2 className="mt-1 text-[17px] font-semibold tracking-[-0.02em]">Latest vacancies</h2>
                 </div>
                 <Link href="/jobs" className="text-[11px] font-medium text-muted-foreground hover:text-foreground">
-                  View all {liveJobs.length}
+                  View all {liveTotal}
                 </Link>
               </div>
               <div className="grid gap-2 md:grid-cols-2">
@@ -288,8 +270,7 @@ export default function HomePage() {
                 </Link>
               </div>
               <div className="p-1.5">
-                {companies.slice(0, 5).map((company) => {
-                  const open = liveJobs.filter((j) => j.companyId === company.id).length;
+                {companies.slice(0, 5).map(({ company, openJobs: open }) => {
                   return (
                     <Link
                       key={company.id}

@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { usePlatformStore } from "@/store/usePlatformStore";
 import type { Job, MatchRow, MatchStatus } from "@/types";
+import { isPublicJob } from "@/lib/public";
 import { cn, experienceLabel, formatDate, formatSalary, timeAgo } from "@/lib/utils";
 import { Badge, Card, ScoreRing } from "@/components/shared/ui";
 
@@ -80,7 +81,8 @@ export function JobCard({
   href?: string;
 }) {
   const country = usePlatformStore((s) => s.country);
-  const company = usePlatformStore((s) => s.companies.find((c) => c.id === job.companyId));
+  const storeCompany = usePlatformStore((s) => s.companies.find((c) => c.id === job.companyId));
+  const company = isPublicJob(job) ? job.company : storeCompany;
   const candidateId = usePlatformStore((s) => s.session.candidateId);
   const saved = usePlatformStore((s) =>
     s.candidates.find((c) => c.id === candidateId)?.savedJobIds.includes(job.id),
@@ -134,7 +136,7 @@ export function JobCard({
                 <span className="truncate">{job.industry}</span>
               </div>
             </div>
-            {candidateId && (
+            {candidateId && !isPublicJob(job) && (
               <button
                 onClick={(e) => {
                   e.stopPropagation();
@@ -181,7 +183,7 @@ export function JobCard({
               </span>
             ) : (
               <span className="text-[11px] text-muted-foreground">
-                {experienceLabel(job.experience.min, job.experience.max, job.experience.mode)}
+                {isPublicJob(job) && !job.experience.min ? "" : experienceLabel(job.experience.min, job.experience.max, job.experience.mode)}
               </span>
             )}
           </div>

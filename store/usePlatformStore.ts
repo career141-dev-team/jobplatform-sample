@@ -135,7 +135,6 @@ export interface PlatformState extends PlatformData {
   closeJob: (jobId: string) => ActionResult;
   renewJob: (jobId: string) => ActionResult;
   deleteDraftJob: (jobId: string) => void;
-  bumpJobViews: (jobId: string) => void;
 
   updateCompany: (companyId: string, patch: Partial<Company>) => void;
   inviteTeamMember: (companyId: string, member: Omit<TeamMember, "id">) => ActionResult;
@@ -969,11 +968,6 @@ export const usePlatformStore = create<PlatformState>()(
       deleteDraftJob: (jobId) =>
         set((state) => ({
           jobs: state.jobs.filter((j) => !(j.id === jobId && j.publicationState === "Draft")),
-        })),
-
-      bumpJobViews: (jobId) =>
-        set((state) => ({
-          jobs: state.jobs.map((j) => (j.id === jobId ? { ...j, views: j.views + 1 } : j)),
         })),
 
       updateCompany: (companyId, patch) =>

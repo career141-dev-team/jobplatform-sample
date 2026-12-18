@@ -2,19 +2,8 @@
 
 import Link from "next/link";
 import * as React from "react";
-import {
-  ArrowLeft,
-  BadgeCheck,
-  Briefcase,
-  Building2,
-  ExternalLink,
-  MapPin,
-  Search,
-  ShieldAlert,
-  Users,
-} from "lucide-react";
-import { usePlatformStore } from "@/store/usePlatformStore";
-import { formatDate, timeAgo } from "@/lib/utils";
+import { ArrowLeft, BadgeCheck, Briefcase, Building2, ExternalLink, MapPin, Search, ShieldAlert } from "lucide-react";
+import { getCompany, listCompanies, searchJobs, useLoad, useReference } from "@/lib/public";
 import {
   Badge,
   Button,
@@ -26,35 +15,50 @@ import {
   Input,
   LinkButton,
   Select,
-  useToast,
 } from "@/components/shared/ui";
-import { JobCard, VerificationBadge } from "@/components/shared/JobBits";
+import { JobCard } from "@/components/shared/JobBits";
+
+const PAGE_SIZE = 12;
+
+function Verified({ verified }: { verified: boolean }) {
+  return verified ? (
+    <Badge tone="info" className="gap-1">
+      <BadgeCheck className="h-3 w-3" /> Verified
+    </Badge>
+  ) : (
+    <Badge tone="muted">Not verified yet</Badge>
+  );
+}
 
 export function CompaniesDirectory() {
-  const store = usePlatformStore();
-  const { toast } = useToast();
-  const candidate = store.candidates.find((c) => c.id === store.session.candidateId);
+  const reference = useReference();
   const [query, setQuery] = React.useState("");
+  const [typed, setTyped] = React.useState("");
   const [industry, setIndustry] = React.useState("");
-  const [verifiedOnly, setVerifiedOnly] = React.useState(false);
+  const [page, setPage] = React.useState(1);
 
-  const industries = [...new Set(store.companies.map((c) => c.industry))].sort();
-  const companies = store.companies.filter((c) => {
-    if (verifiedOnly && !c.verified) return false;
-    if (industry && c.industry !== industry) return false;
-    if (query) {
-      const h = `${c.name} ${c.industry} ${c.locations.join(" ")}`.toLowerCase();
-      if (!h.includes(query.toLowerCase())) return false;
-    }
-    return true;
-  });
+  React.useEffect(() => {
+    const t = setTimeout(() => {
+      setQuery(typed.trim());
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [typed]);
+
+  const result = useLoad(
+    () => listCompanies({ q: query || undefined, industryId: industry || undefined, page, limit: PAGE_SIZE }),
+    [query, industry, page],
+  );
+  const companies = result.data?.items ?? [];
+  const total = result.data?.total ?? 0;
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   return (
     <div className="mx-auto max-w-[1200px] px-4 py-6 sm:px-6">
       <div className="mb-4">
         <h1 className="text-xl font-semibold tracking-tight">Companies hiring on Career141</h1>
         <p className="mt-1 text-xs text-muted-foreground sm:text-sm">
-          Browse employers, see verification status, locations and open roles. Follow an employer to keep up with new vacancies.
+          Browse employers, see verification status, locations and open roles.
         </p>
       </div>
 
@@ -63,36 +67,41 @@ export function CompaniesDirectory() {
           <div className="relative flex-1">
             <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
             <Input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search company, industry or location"
+              value={typed}
+              onChange={(e) => setTyped(e.target.value)}
+              placeholder="Search company"
               className="pl-8"
               aria-label="Search companies"
             />
           </div>
-          <Select value={industry} onChange={(e) => setIndustry(e.target.value)} className="sm:w-[190px]" aria-label="Industry">
+          <Select
+            value={industry}
+            onChange={(e) => {
+              setIndustry(e.target.value);
+              setPage(1);
+            }}
+            className="sm:w-[190px]"
+            aria-label="Industry"
+          >
             <option value="">All industries</option>
-            {industries.map((i) => (
-              <option key={i}>{i}</option>
+            {(reference?.industries ?? []).map((i) => (
+              <option key={i.id} value={i.id}>
+                {i.name}
+              </option>
             ))}
           </Select>
-          <label className="flex items-center gap-2 rounded-md border border-border px-3 text-xs text-muted-foreground">
-            <input
-              type="checkbox"
-              checked={verifiedOnly}
-              onChange={(e) => setVerifiedOnly(e.target.checked)}
-              className="h-3.5 w-3.5 accent-[hsl(var(--primary))]"
-            />
-            Verified only
-          </label>
         </div>
       </Card>
 
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-        {companies.map((company) => {
-          const openRoles = store.jobs.filter((j) => j.companyId === company.id && j.publicationState === "Live").length;
-          const following = candidate?.followedCompanyIds.includes(company.id);
-          return (
+      {result.error ? (
+        <Card>
+          <EmptyState icon={Building2} title="Could not load companies" description="The service did not answer. Please try again." />
+        </Card>
+      ) : result.loading && !result.data ? (
+        <p className="py-10 text-center text-xs text-muted-foreground">Loading companies…</p>
+      ) : (
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          {companies.map(({ company, openJobs, raw }) => (
             <Card key={company.id} className="flex flex-col">
               <CardContent className="flex-1">
                 <div className="flex items-start gap-3">
@@ -108,11 +117,11 @@ export function CompaniesDirectory() {
                     </Link>
                     <p className="text-xs text-muted-foreground">{company.industry}</p>
                     <div className="mt-1">
-                      <VerificationBadge companyId={company.id} />
+                      <Verified verified={company.verified} />
                     </div>
                   </div>
                 </div>
-                <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-muted-foreground">{company.about}</p>
+                {company.about && <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-muted-foreground">{company.about}</p>}
                 <div className="mt-2 flex flex-wrap gap-1">
                   {company.locations.slice(0, 3).map((l) => (
                     <Badge key={l} tone="muted" className="gap-1">
@@ -123,55 +132,57 @@ export function CompaniesDirectory() {
                 <div className="mt-3 flex items-center justify-between border-t border-border/60 pt-2">
                   <span className="flex items-center gap-1 text-xs">
                     <Briefcase className="h-3 w-3 text-muted-foreground" />
-                    <span className="font-medium">{openRoles}</span>
-                    <span className="text-muted-foreground">open role{openRoles === 1 ? "" : "s"}</span>
+                    <span className="font-medium">{openJobs}</span>
+                    <span className="text-muted-foreground">open role{openJobs === 1 ? "" : "s"}</span>
                   </span>
-                  {candidate && (
-                    <button
-                      onClick={() => {
-                        store.toggleFollowCompany(candidate.id, company.id);
-                        toast(following ? `Unfollowed ${company.name}` : `Following ${company.name}`, "info");
-                      }}
-                      className={`rounded-md border px-2 py-1 text-[11px] font-medium ${
-                        following ? "border-primary bg-primary-soft text-primary" : "border-border text-muted-foreground"
-                      }`}
-                    >
-                      {following ? "Following" : "Follow"}
-                    </button>
-                  )}
+                  <span className="text-[11px] text-muted-foreground">{raw.followers} follower{raw.followers === 1 ? "" : "s"}</span>
                 </div>
               </CardContent>
             </Card>
-          );
-        })}
-      </div>
-      {companies.length === 0 && (
+          ))}
+        </div>
+      )}
+      {!result.loading && !result.error && companies.length === 0 && (
         <Card>
           <EmptyState icon={Building2} title="No companies match" description="Try a different industry or clear your search." />
         </Card>
+      )}
+      {total > PAGE_SIZE && (
+        <div className="mt-4 flex items-center justify-between text-[11px] text-muted-foreground">
+          <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
+            Previous
+          </Button>
+          <span>
+            Page {page} of {pages}
+          </span>
+          <Button variant="outline" size="sm" disabled={page >= pages} onClick={() => setPage((p) => p + 1)}>
+            Next
+          </Button>
+        </div>
       )}
     </div>
   );
 }
 
 export function CompanyProfilePage({ companyId }: { companyId: string }) {
-  const store = usePlatformStore();
-  const { toast } = useToast();
-  const company = store.companies.find((c) => c.id === companyId);
-  const candidate = store.candidates.find((c) => c.id === store.session.candidateId);
-  if (!company) {
+  const loaded = useLoad(() => getCompany(companyId), [companyId]);
+  // GET /jobs has no company filter, so the company name is the keyword and the answer is narrowed to this company.
+  const name = loaded.data?.company.name;
+  const roles = useLoad(
+    async () => (name ? (await searchJobs({ chip: [`keyword:${name}`], sort: "newest", limit: 50 })).items.filter((j) => j.companyId === companyId) : []),
+    [name, companyId],
+  );
+
+  if (loaded.loading) return <p className="px-4 py-16 text-center text-xs text-muted-foreground">Loading company…</p>;
+  if (!loaded.data) {
     return (
       <div className="px-4 py-16">
-        <EmptyState
-          icon={Building2}
-          title="Company not found"
-          action={<LinkButton href="/companies">Back to directory</LinkButton>}
-        />
+        <EmptyState icon={Building2} title="Company not found" action={<LinkButton href="/companies">Back to directory</LinkButton>} />
       </div>
     );
   }
-  const jobs = store.jobs.filter((j) => j.companyId === company.id && j.publicationState === "Live");
-  const following = candidate?.followedCompanyIds.includes(company.id);
+  const { company, openJobs, followers } = loaded.data;
+  const jobs = roles.data ?? [];
 
   return (
     <div className="mx-auto max-w-[1100px] px-4 py-6 sm:px-6">
@@ -190,33 +201,18 @@ export function CompanyProfilePage({ companyId }: { companyId: string }) {
             </span>
             <div className="flex flex-1 flex-wrap items-center gap-2 pb-1">
               <h1 className="text-lg font-semibold tracking-tight">{company.name}</h1>
-              <VerificationBadge companyId={company.id} />
-              {candidate && (
-                <Button
-                  size="sm"
-                  variant={following ? "outline" : "secondary"}
-                  className="ml-auto"
-                  onClick={() => {
-                    store.toggleFollowCompany(candidate.id, company.id);
-                    toast(following ? "Unfollowed employer" : "Now following this employer", "info");
-                  }}
-                >
-                  {following ? "Following" : "Follow"}
-                </Button>
-              )}
+              <Verified verified={company.verified} />
             </div>
           </div>
-          <p className="mt-2 text-xs text-muted-foreground">
-            {company.industry} · {company.locations.join(" · ")}
-          </p>
-          <p className="mt-3 max-w-3xl text-[13px] leading-relaxed text-muted-foreground">{company.about}</p>
+          <p className="mt-2 text-xs text-muted-foreground">{[company.industry, ...company.locations].filter(Boolean).join(" · ")}</p>
+          {company.about && <p className="mt-3 max-w-3xl text-[13px] leading-relaxed text-muted-foreground">{company.about}</p>}
         </div>
       </Card>
 
       <div className="mt-4 grid gap-4 lg:grid-cols-[1fr_280px]">
         <div>
           <div className="mb-2 flex items-center justify-between">
-            <h2 className="text-sm font-semibold">Open roles ({jobs.length})</h2>
+            <h2 className="text-sm font-semibold">Open roles ({openJobs})</h2>
             <Link href="/jobs" className="text-xs font-medium text-primary hover:underline">
               Search all jobs
             </Link>
@@ -225,9 +221,9 @@ export function CompanyProfilePage({ companyId }: { companyId: string }) {
             {jobs.map((job) => (
               <JobCard key={job.id} job={job} />
             ))}
-            {jobs.length === 0 && (
+            {!roles.loading && jobs.length === 0 && (
               <Card>
-                <EmptyState icon={Briefcase} title="No live vacancies right now" description="Follow this employer to hear about new roles." />
+                <EmptyState icon={Briefcase} title="No live vacancies right now" description="Check back soon for new roles." />
               </Card>
             )}
           </div>
@@ -239,18 +235,18 @@ export function CompanyProfilePage({ companyId }: { companyId: string }) {
               <CardTitle>Company details</CardTitle>
             </CardHeader>
             <CardContent className="space-y-2 text-xs">
-              <Detail label="Industry" value={company.industry} />
-              <Detail label="Locations" value={company.locations.join(", ")} />
-              <Detail
-                label="Website"
-                value={
-                  <a href={company.website} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">
-                    {company.website.replace("https://", "")} <ExternalLink className="h-2.5 w-2.5" />
-                  </a>
-                }
-              />
-              <Detail label="Registration" value={company.registrationNo} />
-              <Detail label="On Career141" value={formatDate(company.createdAt)} />
+              {company.industry && <Detail label="Industry" value={company.industry} />}
+              {company.locations.length > 0 && <Detail label="Locations" value={company.locations.join(", ")} />}
+              {company.website && (
+                <Detail
+                  label="Website"
+                  value={
+                    <a href={company.website} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">
+                      {company.website.replace(/^https?:\/\//, "")} <ExternalLink className="h-2.5 w-2.5" />
+                    </a>
+                  }
+                />
+              )}
               <Detail
                 label="Verification"
                 value={
@@ -260,30 +256,7 @@ export function CompanyProfilePage({ companyId }: { companyId: string }) {
                   </span>
                 }
               />
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader>
-              <CardTitle>Hiring activity</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-2 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">Live roles</span>
-                <span className="font-semibold">{jobs.length}</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">Applications received</span>
-                <span className="font-semibold">{store.applications.filter((a) => a.companyId === company.id).length}</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">Latest update</span>
-                <span className="font-semibold">
-                  {jobs[0] ? timeAgo(jobs[0].publishedAt ?? jobs[0].createdAt) : "—"}
-                </span>
-              </div>
-              <div className="flex items-center gap-1 border-t border-border/60 pt-2 text-muted-foreground">
-                <Users className="h-3 w-3" /> Team of {company.team.length} on Career141
-              </div>
+              <Detail label="Followers" value={followers} />
             </CardContent>
           </Card>
         </aside>

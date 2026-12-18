@@ -13,10 +13,10 @@ function JobsPageInner() {
       mode="public"
       initialQuery={q}
       initialCollection={collection}
-      title={collection ? `${collection} roles` : "Browse vacancies"}
+      title={collection ? `${collection.replace(/-/g, " ")} roles` : "Browse vacancies"}
       description={
         collection
-          ? `Live roles in the ${collection} collection. Filter further by function, type, arrangement or location.`
+          ? `Live roles in the ${collection.replace(/-/g, " ")} collection. Filter further by function, type, arrangement or location.`
           : undefined
       }
     />

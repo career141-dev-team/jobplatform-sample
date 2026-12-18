@@ -105,6 +105,7 @@ const roleLabels: Record<Role, string> = {
 const standaloneLinks = [
   { href: "/jobs", label: "Find jobs" },
   { href: "/companies", label: "Companies" },
+  { href: "/pricing", label: "Pricing" },
   { href: "/auth?intent=employer", label: "For employers" },
 ];
 

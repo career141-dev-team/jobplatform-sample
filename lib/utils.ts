@@ -27,6 +27,7 @@ export function money(lkrAmount: number, country: CountryCode, fractionDigits = 
 }
 
 export function formatSalary(job: Pick<Job, "salary">, country: CountryCode) {
+  if (!job.salary.max) return "Salary not shown";
   const period = job.salary.period === "month" ? "/mo" : "/yr";
   return `${money(job.salary.min, country)} – ${money(job.salary.max, country)} ${period}`;
 }

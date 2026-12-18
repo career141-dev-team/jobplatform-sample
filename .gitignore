@@ -3,5 +3,9 @@ node_modules/
 out/
 build/
 .env*
+!.env.production
 *.tsbuildinfo
 .DS_Store
+# Cloudflare build output
+.open-next/
+.wrangler/

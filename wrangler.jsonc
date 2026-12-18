@@ -1,0 +1,9 @@
+{
+  // The demo UI on Cloudflare Workers (DEMO-03). Built by "bun run build:cf", published by "bun run deploy:cf".
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "career141-demo-ui",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2025-05-05",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" }
+}

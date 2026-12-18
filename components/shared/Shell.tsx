@@ -404,8 +404,13 @@ export function Shell({ children }: { children: React.ReactNode }) {
                         </Link>
                       )}
                       <button
-                        onClick={() => {
-                          void signOutReal();
+                        onClick={async () => {
+                          try {
+                            await signOutReal();
+                          } catch {
+                            toast("Could not sign out. Check your connection and try again.", "error");
+                            return;
+                          }
                           setAccountOpen(false);
                           toast("Signed out. You can still browse as a guest.", "info");
                           router.push("/");

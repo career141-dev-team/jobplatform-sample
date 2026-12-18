@@ -25,6 +25,16 @@ export const setRealm = (realm: Realm | null) => {
   else window.localStorage.removeItem(REALM_KEY);
 };
 
+// The realm of a sign-in that has started but not finished. It only becomes the real one after /auth/me works,
+// so a cancelled or failed sign-in cannot break the session that is already open.
+const PENDING_KEY = "c141_pending_realm";
+export const setPendingRealm = (realm: Realm) => window.sessionStorage.setItem(PENDING_KEY, realm);
+export const takePendingRealm = (): Realm | null => {
+  const realm = window.sessionStorage.getItem(PENDING_KEY) as Realm | null;
+  window.sessionStorage.removeItem(PENDING_KEY);
+  return realm;
+};
+
 export const apiUrl = (path: string) => `${BASE}${path}`;
 
 let accessToken: string | null = null;

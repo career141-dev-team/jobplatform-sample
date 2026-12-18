@@ -12,6 +12,7 @@ function ConsentScreen() {
   const [marketing, setMarketing] = useState(false);
   const [error, setError] = useState("");
   const load = useAuthStore((s) => s.load);
+  const signOut = useAuthStore((s) => s.signOut);
 
   const submit = async () => {
     try {
@@ -38,6 +39,13 @@ function ConsentScreen() {
         <Button className="w-full" disabled={!agree} onClick={submit}>
           Continue
         </Button>
+        <button
+          type="button"
+          className="w-full text-[11px] text-muted-foreground hover:text-foreground"
+          onClick={() => signOut().catch(() => setError("Could not sign out. Please try again."))}
+        >
+          I do not accept: sign out
+        </button>
       </Card>
     </div>
   );

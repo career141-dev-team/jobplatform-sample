@@ -20,9 +20,9 @@ import {
   X,
 } from "lucide-react";
 import { usePlatformStore } from "@/store/usePlatformStore";
-import type { Candidate, Collection, EmploymentType, Job, WorkArrangement } from "@/types";
+import type { Candidate, EmploymentType, Job, WorkArrangement } from "@/types";
 import { cn, COUNTRIES, formatDate, formatSalary, money, timeAgo } from "@/lib/utils";
-import { matchCandidateToJob } from "@/lib/matching";
+import { isPublicJob, loadChildren, loadReference, searchJobs, TYPE_CODES, useLoad, WORKPLACE_CODES, type Place, type PublicJob, type Reference } from "@/lib/public";
 import {
   Badge,
   Button,
@@ -37,35 +37,23 @@ import {
 } from "@/components/shared/ui";
 import { JobCard, MatchTable } from "@/components/shared/JobBits";
 
-const JOB_FUNCTIONS = ["Accounting", "Procurement", "IT & Software", "Automotive", "Banking", "Hospitality", "Marketing"];
-const INDUSTRIES = [
-  "Transport & Logistics",
-  "IT & Software",
-  "Automotive",
-  "Banking & Finance",
-  "Hospitality",
-  "Conglomerate",
-];
 const EMPLOYMENT_TYPES: EmploymentType[] = ["Full-time", "Part-time", "Internship", "Contract"];
 const ARRANGEMENTS: WorkArrangement[] = ["Onsite", "Hybrid", "Remote"];
-const COLLECTIONS: Collection[] = ["Fresh Graduates", "Return-to-Work", "Disability-Inclusive", "Forces Transition"];
-const PROVINCES = ["Western", "Central", "Southern", "North Western"];
+const PAGE_SIZE = 20;
 
+// Lists of ids come from the reference endpoints (functions, industries, collections slugs, places).
 export interface SearchFilters {
   q: string;
   functions: string[];
   industries: string[];
   types: EmploymentType[];
   arrangements: WorkArrangement[];
-  collections: Collection[];
+  collections: string[];
   province: string;
   district: string;
   city: string;
-  islandWide: boolean;
   salaryMin: number;
-  experienceBand: string;
-  company: string;
-  sort: "relevance" | "newest" | "salary";
+  sort: "relevance" | "newest";
 }
 
 export const emptyFilters: SearchFilters = {
@@ -78,10 +66,7 @@ export const emptyFilters: SearchFilters = {
   province: "",
   district: "",
   city: "",
-  islandWide: true,
   salaryMin: 0,
-  experienceBand: "any",
-  company: "",
   sort: "relevance",
 };
 
@@ -96,18 +81,8 @@ function activeFilterCount(f: SearchFilters) {
     f.district ? 1 : 0,
     f.city ? 1 : 0,
     f.salaryMin ? 1 : 0,
-    f.experienceBand !== "any" ? 1 : 0,
-    f.company ? 1 : 0,
   ].reduce((a, b) => a + b, 0);
 }
-
-const experienceBands: Record<string, (min: number) => boolean> = {
-  any: () => true,
-  entry: (min) => min <= 1,
-  mid: (min) => min >= 2 && min <= 4,
-  senior: (min) => min >= 5 && min <= 7,
-  manager: (min) => min >= 8,
-};
 
 export function JobSearch({
   mode,
@@ -137,7 +112,7 @@ export function JobSearch({
     setFilters((f) => ({
       ...f,
       q: initialQuery,
-      collections: initialCollection ? [initialCollection as Collection] : f.collections,
+      collections: initialCollection ? [initialCollection] : f.collections,
     }));
   }, [initialQuery, initialCollection]);
 
@@ -150,75 +125,56 @@ export function JobSearch({
       setFilters((f) => ({
         ...f,
         q,
-        collections: collection ? [collection as Collection] : f.collections,
+        collections: collection ? [collection] : f.collections,
       }));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const liveJobs = store.jobs.filter((j) => j.publicationState === "Live");
-  const results = React.useMemo(() => {
-    const query = filters.q.trim().toLowerCase();
-    const filtered = liveJobs.filter((job) => {
-      const company = store.companies.find((c) => c.id === job.companyId);
-      const haystack = [
-        job.title,
-        job.description,
-        job.jobFunction,
-        job.industry,
-        company?.name ?? "",
-        ...job.requiredSkills,
-        ...job.preferredSkills,
-        job.location.city,
-        job.location.district,
-      ]
-        .join(" ")
-        .toLowerCase();
-      if (query && !haystack.includes(query)) return false;
-      if (filters.functions.length && !filters.functions.includes(job.jobFunction)) return false;
-      if (filters.industries.length && !filters.industries.includes(job.industry)) return false;
-      if (filters.types.length && !filters.types.includes(job.employmentType)) return false;
-      if (filters.arrangements.length && !filters.arrangements.includes(job.workArrangement)) return false;
-      if (filters.collections.length && !job.collections.some((c) => filters.collections.includes(c))) return false;
-      if (filters.province && job.location.province !== filters.province) return false;
-      if (filters.district && job.location.district !== filters.district) return false;
-      if (filters.city && job.location.city !== filters.city) return false;
-      if (!filters.islandWide && job.location.islandWide) return false;
-      if (filters.salaryMin && job.salary.max < filters.salaryMin) return false;
-      if (!experienceBands[filters.experienceBand]?.(job.experience.min)) return false;
-      if (filters.company) {
-        const name = company?.name.toLowerCase() ?? "";
-        if (!name.includes(filters.company.toLowerCase())) return false;
-      }
-      return true;
+  const reference = useLoad(loadReference, []).data;
+  const [page, setPage] = React.useState(1);
+  const [districts, setDistricts] = React.useState<Place[]>([]);
+  const [cities, setCities] = React.useState<Place[]>([]);
+
+  // Province -> districts -> cities from /reference/locations
+  React.useEffect(() => {
+    setDistricts([]);
+    if (filters.province) void loadChildren(filters.province).then(setDistricts);
+  }, [filters.province]);
+  React.useEffect(() => {
+    setCities([]);
+    if (filters.district) void loadChildren(filters.district).then(setCities);
+  }, [filters.district]);
+
+  // Any change of filter goes back to the first page.
+  React.useEffect(() => setPage(1), [filters]);
+
+  // Typing in the box needs a moment, so the call waits briefly.
+  const [debounced, setDebounced] = React.useState(filters);
+  React.useEffect(() => {
+    const t = setTimeout(() => setDebounced(filters), 300);
+    return () => clearTimeout(t);
+  }, [filters]);
+  const result = useLoad(() => {
+    const d = debounced;
+    const q = d.q.trim();
+    return searchJobs({
+      chip: q ? [`keyword:${q}`] : undefined,
+      locationId: d.city || d.district || d.province || undefined,
+      salaryMin: d.salaryMin || undefined,
+      employmentType: d.types.map((t) => TYPE_CODES[t]),
+      workplaceType: d.arrangements.map((a) => WORKPLACE_CODES[a]),
+      industryId: d.industries,
+      jobFunctionId: d.functions,
+      collection: d.collections[0],
+      sort: q ? d.sort : "newest",
+      page,
+      limit: PAGE_SIZE,
     });
-
-    return filtered.sort((a, b) => {
-      if (filters.sort === "newest") {
-        return +new Date(b.publishedAt ?? b.createdAt) - +new Date(a.publishedAt ?? a.createdAt);
-      }
-      if (filters.sort === "salary") return b.salary.max - a.salary.max;
-      if (candidate) {
-        return matchCandidateToJob(b, candidate).score - matchCandidateToJob(a, candidate).score;
-      }
-      return b.views - a.views;
-    });
-  }, [liveJobs, filters, store.companies, candidate]);
-
-  const districts = React.useMemo(() => {
-    const set = new Set(liveJobs.filter((j) => !filters.province || j.location.province === filters.province).map((j) => j.location.district));
-    return [...set].sort();
-  }, [liveJobs, filters.province]);
-
-  const cities = React.useMemo(() => {
-    const set = new Set(
-      liveJobs
-        .filter((j) => !filters.district || j.location.district === filters.district)
-        .map((j) => j.location.city)
-        .filter((c) => c.toLowerCase() !== "island wide"),
-    );
-    return [...set].sort();
-  }, [liveJobs, filters.district]);
+  }, [debounced, page]);
+  const results: PublicJob[] = React.useMemo(() => result.data?.items ?? [], [result.data]);
+  const total = result.data?.total ?? 0;
+  const names = React.useMemo(() => nameLookup(reference, districts, cities), [reference, districts, cities]);
 
   React.useEffect(() => {
     if (selectedId && results.some((r) => r.id === selectedId)) return;
@@ -257,6 +213,7 @@ export function JobSearch({
       filters={filters}
       setFilters={setFilters}
       toggleArray={toggleArray}
+      reference={reference}
       districts={districts}
       cities={cities}
       count={count}
@@ -277,7 +234,7 @@ export function JobSearch({
         <div className="min-w-0">
           <h1 className="text-[24px] font-semibold leading-tight tracking-[-0.03em] sm:text-[26px]">{title}</h1>
           <p className="mt-1 max-w-[70ch] text-[12px] leading-relaxed text-muted-foreground">
-            {description ?? `${results.length} live vacancies across Sri Lanka. Filter by function, industry, arrangement and location.`}
+            {description ?? `${total} live vacancies. Filter by function, industry, arrangement and location.`}
           </p>
         </div>
         {mode === "candidate" && (
@@ -312,7 +269,6 @@ export function JobSearch({
           >
             <option value="relevance">Most relevant</option>
             <option value="newest">Newest first</option>
-            <option value="salary">Highest salary</option>
           </Select>
         </div>
       </div>
@@ -353,16 +309,16 @@ export function JobSearch({
         <div className="min-w-0">
           <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
             <p className="text-[11px] text-muted-foreground">
-              <span className="tnum font-semibold text-foreground">{results.length}</span> job{results.length === 1 ? "" : "s"}
+              <span className="tnum font-semibold text-foreground">{total}</span> job{total === 1 ? "" : "s"}
               {filters.q && <span> for “{filters.q}”</span>}
             </p>
             {count > 0 && (
               <div className="flex flex-wrap items-center gap-1">
                 {filters.functions.map((v) => (
-                  <FilterChip key={v} label={v} onRemove={() => toggleArray("functions", v)} />
+                  <FilterChip key={v} label={names[v] ?? v} onRemove={() => toggleArray("functions", v)} />
                 ))}
                 {filters.industries.map((v) => (
-                  <FilterChip key={v} label={v} onRemove={() => toggleArray("industries", v)} />
+                  <FilterChip key={v} label={names[v] ?? v} onRemove={() => toggleArray("industries", v)} />
                 ))}
                 {filters.types.map((v) => (
                   <FilterChip key={v} label={v} onRemove={() => toggleArray("types", v)} />
@@ -371,19 +327,25 @@ export function JobSearch({
                   <FilterChip key={v} label={v} onRemove={() => toggleArray("arrangements", v)} />
                 ))}
                 {filters.collections.map((v) => (
-                  <FilterChip key={v} label={v} onRemove={() => toggleArray("collections", v)} />
+                  <FilterChip key={v} label={names[v] ?? v} onRemove={() => toggleArray("collections", v)} />
                 ))}
-                {(filters.district || filters.city) && (
+                {(filters.province || filters.district || filters.city) && (
                   <FilterChip
-                    label={[filters.city, filters.district].filter(Boolean).join(", ")}
-                    onRemove={() => setFilters((f) => ({ ...f, city: "", district: "" }))}
+                    label={[filters.city, filters.district, filters.province].map((id) => names[id]).filter(Boolean)[0] ?? "Location"}
+                    onRemove={() => setFilters((f) => ({ ...f, city: "", district: "", province: "" }))}
                   />
                 )}
               </div>
             )}
           </div>
 
-          {results.length === 0 ? (
+          {result.error ? (
+            <Card>
+              <EmptyState icon={Search} title="Could not load jobs" description="The job service did not answer. Please try again." action={<Button variant="outline" size="sm" onClick={() => setFilters({ ...filters })}>Try again</Button>} />
+            </Card>
+          ) : result.loading && !result.data ? (
+            <p className="py-10 text-center text-xs text-muted-foreground">Loading jobs…</p>
+          ) : results.length === 0 ? (
             <Card>
               <EmptyState
                 icon={Search}
@@ -405,9 +367,21 @@ export function JobSearch({
                   compact
                   active={selected?.id === job.id}
                   onSelect={() => selectJob(job)}
-                  matchScore={candidate ? matchCandidateToJob(job, candidate).score : undefined}
                 />
               ))}
+            </div>
+          )}
+          {total > PAGE_SIZE && (
+            <div className="mt-3 flex items-center justify-between text-[11px] text-muted-foreground">
+              <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
+                Previous
+              </Button>
+              <span>
+                Page {page} of {Math.ceil(total / PAGE_SIZE)}
+              </span>
+              <Button variant="outline" size="sm" disabled={page >= Math.ceil(total / PAGE_SIZE)} onClick={() => setPage((p) => p + 1)}>
+                Next
+              </Button>
             </div>
           )}
         </div>
@@ -415,7 +389,7 @@ export function JobSearch({
         {/* Preview pane */}
         <aside className="scrollbar-thin sticky top-[4.5rem] hidden max-h-[calc(100vh-5.5rem)] overflow-y-auto xl:block">
           {selected ? (
-            <JobPreview job={selected} candidate={candidate} href={detailHref} mode={mode} />
+            <JobPreview job={selected} href={detailHref} mode={mode} />
           ) : (
             <Card>
               <EmptyState icon={Briefcase} title="Select a vacancy" description="Pick a role to preview the details and your match evidence." />
@@ -428,7 +402,7 @@ export function JobSearch({
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
         title="Filters"
-        description={`${results.length} matching vacancies`}
+        description={`${total} matching vacancies`}
         side="left"
         footer={
           <div className="flex gap-2">
@@ -436,7 +410,7 @@ export function JobSearch({
               Reset
             </Button>
             <Button className="flex-1" onClick={() => setDrawerOpen(false)}>
-              Show {results.length} jobs
+              Show {total} jobs
             </Button>
           </div>
         }
@@ -448,9 +422,9 @@ export function JobSearch({
         open={previewOpen && Boolean(selected)}
         onClose={() => setPreviewOpen(false)}
         title="Vacancy preview"
-        description={selected ? `${results.length} roles in this search` : undefined}
+        description={selected ? `${total} roles in this search` : undefined}
       >
-        {selected && <JobPreview job={selected} candidate={candidate} href={detailHref} mode={mode} embedded />}
+        {selected && <JobPreview job={selected} href={detailHref} mode={mode} embedded />}
       </Drawer>
 
       {saveOpen && (
@@ -481,38 +455,30 @@ export function JobSearch({
 
 /* ------------------------------------------------------------------ */
 
-function JobPreview({
-  job,
-  candidate,
-  href,
-  mode,
-  embedded,
-}: {
-  job: Job;
-  candidate: Candidate | undefined;
-  href: string;
-  mode: "public" | "candidate";
-  embedded?: boolean;
-}) {
-  const store = usePlatformStore();
-  const country = store.country;
-  const company = store.companies.find((c) => c.id === job.companyId);
-  const match = candidate ? matchCandidateToJob(job, candidate) : null;
-  const topRows = match?.rows.slice(0, 4) ?? [];
+function nameLookup(reference: Reference | undefined, ...places: Place[][]) {
+  const map: Record<string, string> = {};
+  for (const r of [...(reference?.industries ?? []), ...(reference?.jobFunctions ?? []), ...(reference?.provinces ?? []), ...places.flat()]) map[r.id] = r.name;
+  for (const r of reference?.collections ?? []) map[r.slug ?? r.id] = r.name;
+  return map;
+}
+
+function JobPreview({ job, href, mode, embedded }: { job: PublicJob; href: string; mode: "public" | "candidate"; embedded?: boolean }) {
+  const country = usePlatformStore((s) => s.country);
+  const company = job.company;
 
   return (
     <div className={cn("space-y-3", !embedded && "rounded-xl border border-border bg-card p-4 shadow-soft")}>
       <div className="flex items-start gap-3">
         <span
           className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-xs font-bold text-white ring-1 ring-inset ring-black/10"
-          style={{ backgroundColor: company?.logoColor ?? "#0f766e" }}
+          style={{ backgroundColor: company.logoColor }}
         >
-          {company?.initials ?? "C"}
+          {company.initials}
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1">
-            <p className="truncate text-[12px] font-medium text-foreground/80">{company?.name}</p>
-            {company?.verified && <BadgeCheck className="h-3.5 w-3.5 shrink-0 text-accent" />}
+            <p className="truncate text-[12px] font-medium text-foreground/80">{company.name}</p>
+            {company.verified && <BadgeCheck className="h-3.5 w-3.5 shrink-0 text-accent" />}
           </div>
           <h2 className="mt-0.5 text-[17px] font-semibold leading-snug tracking-[-0.02em]">{job.title}</h2>
         </div>
@@ -526,10 +492,6 @@ function JobPreview({
         <span>{job.workArrangement}</span>
         <span aria-hidden className="text-border">·</span>
         <span>{job.employmentType}</span>
-        <span aria-hidden className="text-border">·</span>
-        <span className="inline-flex items-center gap-1">
-          <Users className="h-3 w-3" /> {job.headcount} opening{job.headcount === 1 ? "" : "s"}
-        </span>
       </div>
 
       <div className="flex items-center justify-between rounded-lg border border-border bg-muted/30 px-3 py-2.5">
@@ -537,53 +499,26 @@ function JobPreview({
           <p className="micro-label">Monthly salary</p>
           <p className="tnum mt-0.5 text-[13px] font-semibold">{formatSalary(job, country)}</p>
         </div>
-        <div className="text-right">
-          <p className="micro-label">Closing</p>
-          <p className="tnum mt-0.5 text-[11px] text-muted-foreground">{formatDate(job.deadline)}</p>
-        </div>
-      </div>
-
-      <p className="line-clamp-4 text-[11px] leading-relaxed text-muted-foreground">{job.description}</p>
-
-      <div>
-        <p className="micro-label mb-1.5">Required skills</p>
-        <div className="flex flex-wrap gap-1">
-          {job.requiredSkills.slice(0, 5).map((s) => (
-            <span key={s} className="rounded border border-border bg-card px-1.5 py-0.5 text-[10px] text-foreground/80">
-              {s}
-            </span>
-          ))}
-        </div>
-      </div>
-
-      {match ? (
-        <div>
-          <div className="mb-1.5 flex items-center justify-between">
-            <p className="micro-label flex items-center gap-1">
-              <Sparkles className="h-3 w-3 text-accent" /> How you match
-            </p>
-            <span
-              className={cn(
-                "tnum rounded-md border px-1.5 py-0.5 text-[10px] font-semibold",
-                match.score >= 70
-                  ? "border-accent/25 bg-accent/10 text-accent"
-                  : "border-warning/25 bg-warning-soft text-warning",
-              )}
-            >
-              {match.score}%
-            </span>
+        {job.deadline && (
+          <div className="text-right">
+            <p className="micro-label">Closing</p>
+            <p className="tnum mt-0.5 text-[11px] text-muted-foreground">{formatDate(job.deadline)}</p>
           </div>
-          <MatchTable rows={topRows} title="Top requirements" compact />
-          <p className="mt-1.5 text-[10px] text-muted-foreground">
-            {match.meets} of {match.rows.length} requirements evidenced · no automatic rejection.
-          </p>
-        </div>
-      ) : (
-        <div className="rounded-lg border border-dashed border-border px-3 py-2.5 text-[11px] leading-relaxed text-muted-foreground">
-          <Link href="/auth?intent=candidate" className="font-medium text-foreground underline decoration-border underline-offset-2">
-            Sign in as a candidate
-          </Link>{" "}
-          to see requirement-by-requirement evidence for this role.
+        )}
+      </div>
+
+      {job.description && <p className="line-clamp-4 text-[11px] leading-relaxed text-muted-foreground">{job.description}</p>}
+
+      {job.requiredSkills.length > 0 && (
+        <div>
+          <p className="micro-label mb-1.5">Required skills</p>
+          <div className="flex flex-wrap gap-1">
+            {job.requiredSkills.slice(0, 5).map((s) => (
+              <span key={s} className="rounded border border-border bg-card px-1.5 py-0.5 text-[10px] text-foreground/80">
+                {s}
+              </span>
+            ))}
+          </div>
         </div>
       )}
 
@@ -591,15 +526,12 @@ function JobPreview({
         <Link href={href} className={buttonClass("primary", "md", "flex-1")}>
           View full role <ArrowRight className="h-3.5 w-3.5" />
         </Link>
-        {mode === "candidate" && (
-          <Link href="/candidate/saved" className={buttonClass("outline", "md", "px-3")} aria-label="Saved jobs">
-            <Bookmark className="h-4 w-4" />
-          </Link>
-        )}
       </div>
-      <p className="flex items-center gap-1 text-[10px] text-muted-foreground">
-        <Clock className="h-2.5 w-2.5" /> Posted {timeAgo(job.publishedAt ?? job.createdAt)} · {job.views} views
-      </p>
+      {job.publishedAt && (
+        <p className="flex items-center gap-1 text-[10px] text-muted-foreground">
+          <Clock className="h-2.5 w-2.5" /> Posted {timeAgo(job.publishedAt)}
+        </p>
+      )}
     </div>
   );
 }
@@ -619,6 +551,7 @@ function FilterPanel({
   filters,
   setFilters,
   toggleArray,
+  reference,
   districts,
   cities,
   count,
@@ -628,8 +561,9 @@ function FilterPanel({
   filters: SearchFilters;
   setFilters: React.Dispatch<React.SetStateAction<SearchFilters>>;
   toggleArray: (key: keyof SearchFilters, value: string) => void;
-  districts: string[];
-  cities: string[];
+  reference: Reference | undefined;
+  districts: Place[];
+  cities: Place[];
   count: number;
   mode: "public" | "candidate";
   onSave: () => void;
@@ -638,13 +572,13 @@ function FilterPanel({
   return (
     <div className="space-y-1">
       <FilterGroup title="Job function">
-        {JOB_FUNCTIONS.map((f) => (
-          <FilterCheck key={f} checked={filters.functions.includes(f)} onChange={() => toggleArray("functions", f)} label={f} />
+        {(reference?.jobFunctions ?? []).map((f) => (
+          <FilterCheck key={f.id} checked={filters.functions.includes(f.id)} onChange={() => toggleArray("functions", f.id)} label={f.name} />
         ))}
       </FilterGroup>
       <FilterGroup title="Industry">
-        {INDUSTRIES.map((f) => (
-          <FilterCheck key={f} checked={filters.industries.includes(f)} onChange={() => toggleArray("industries", f)} label={f} />
+        {(reference?.industries ?? []).map((f) => (
+          <FilterCheck key={f.id} checked={filters.industries.includes(f.id)} onChange={() => toggleArray("industries", f.id)} label={f.name} />
         ))}
       </FilterGroup>
       <FilterGroup title="Employment type">
@@ -666,9 +600,9 @@ function FilterPanel({
             className="h-8 text-[11px]"
           >
             <option value="">All provinces</option>
-            {PROVINCES.map((p) => (
-              <option key={p} value={p}>
-                {p} Province
+            {(reference?.provinces ?? []).map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
               </option>
             ))}
           </Select>
@@ -680,8 +614,8 @@ function FilterPanel({
           >
             <option value="">All districts</option>
             {districts.map((d) => (
-              <option key={d} value={d}>
-                {d}
+              <option key={d.id} value={d.id}>
+                {d.name}
               </option>
             ))}
           </Select>
@@ -693,20 +627,11 @@ function FilterPanel({
           >
             <option value="">All cities</option>
             {cities.map((c) => (
-              <option key={c} value={c}>
-                {c}
+              <option key={c.id} value={c.id}>
+                {c.name}
               </option>
             ))}
           </Select>
-          <label className="flex cursor-pointer items-center gap-2 text-[11px] text-muted-foreground">
-            <input
-              type="checkbox"
-              checked={filters.islandWide}
-              onChange={(e) => setFilters((f) => ({ ...f, islandWide: e.target.checked }))}
-              className="h-3.5 w-3.5 rounded accent-[hsl(var(--accent))]"
-            />
-            Include Island Wide roles
-          </label>
         </div>
       </FilterGroup>
       <FilterGroup title="Minimum salary">
@@ -725,33 +650,15 @@ function FilterPanel({
         </Select>
         <p className="mt-1 text-[10px] text-muted-foreground">Shown in {COUNTRIES[country].currency}, monthly.</p>
       </FilterGroup>
-      <FilterGroup title="Experience required">
-        <Select
-          value={filters.experienceBand}
-          onChange={(e) => setFilters((f) => ({ ...f, experienceBand: e.target.value }))}
-          aria-label="Experience band"
-          className="h-8 text-[11px]"
-        >
-          <option value="any">Any experience</option>
-          <option value="entry">Entry (0–1 years)</option>
-          <option value="mid">Mid (2–4 years)</option>
-          <option value="senior">Senior (5–7 years)</option>
-          <option value="manager">Manager (8+ years)</option>
-        </Select>
-      </FilterGroup>
       <FilterGroup title="Opportunity collections">
-        {COLLECTIONS.map((c) => (
-          <FilterCheck key={c} checked={filters.collections.includes(c)} onChange={() => toggleArray("collections", c)} label={c} />
+        {(reference?.collections ?? []).map((c) => (
+          <FilterCheck
+            key={c.id}
+            checked={filters.collections.includes(c.slug ?? c.id)}
+            onChange={() => setFilters((f) => ({ ...f, collections: f.collections.includes(c.slug ?? c.id) ? [] : [c.slug ?? c.id] }))}
+            label={c.name}
+          />
         ))}
-      </FilterGroup>
-      <FilterGroup title="Company">
-        <Input
-          value={filters.company}
-          onChange={(e) => setFilters((f) => ({ ...f, company: e.target.value }))}
-          placeholder="Employer name"
-          className="h-8 text-[11px]"
-          aria-label="Company filter"
-        />
       </FilterGroup>
       {count > 0 && (
         <button
@@ -800,23 +707,26 @@ function FilterCheck({ checked, onChange, label }: { checked: boolean; onChange:
   );
 }
 
-export function CollectionStrip({ onSelect }: { onSelect?: (c: Collection) => void }) {
-  const jobs = usePlatformStore((s) => s.jobs.filter((j) => j.publicationState === "Live"));
+/** The collection tiles: names from /reference/collections, counts from GET /jobs?collection=. onSelect gets the slug. */
+export function CollectionStrip({ onSelect }: { onSelect?: (slug: string) => void }) {
+  const tiles = useLoad(async () => {
+    const ref = await loadReference();
+    return Promise.all(ref.collections.map(async (c) => ({ ...c, count: (await searchJobs({ collection: c.slug, limit: 1 })).total })));
+  }, []).data;
   return (
     <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-      {COLLECTIONS.map((c, i) => {
+      {(tiles ?? []).map((c, i) => {
         const Icon = [Sparkles, Briefcase, MapPin, Wallet][i] ?? Briefcase;
-        const count = jobs.filter((j) => j.collections.includes(c)).length;
         return (
           <button
-            key={c}
-            onClick={() => onSelect?.(c)}
+            key={c.id}
+            onClick={() => onSelect?.(c.slug ?? c.id)}
             className="group rounded-xl border border-border bg-card p-3 text-left transition hover:border-muted-foreground/30 hover:shadow-soft"
           >
             <Icon className="h-4 w-4 text-accent" />
-            <p className="mt-2 text-[12px] font-semibold">{c}</p>
+            <p className="mt-2 text-[12px] font-semibold">{c.name}</p>
             <p className="tnum text-[10px] text-muted-foreground">
-              {count} live role{count === 1 ? "" : "s"}
+              {c.count} live role{c.count === 1 ? "" : "s"}
             </p>
           </button>
         );

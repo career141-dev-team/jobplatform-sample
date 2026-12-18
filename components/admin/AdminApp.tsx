@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { ShieldCheck, LogIn } from "lucide-react";
 import { usePlatformStore } from "@/store/usePlatformStore";
-import { Button, Card, EmptyState, LinkButton, buttonClass } from "@/components/shared/ui";
+import { areaOf, useAuthStore } from "@/store/useAuthStore";
+import { NotAllowed } from "@/components/shared/NotAllowed";
+import { Card, EmptyState, LinkButton, buttonClass } from "@/components/shared/ui";
 import { AdminOverview } from "@/components/admin/AdminOverview";
 import { AdminVerification } from "@/components/admin/AdminVerification";
 import { AdminJobs } from "@/components/admin/AdminJobs";
@@ -19,7 +20,9 @@ import { AdminAudit } from "@/components/admin/AdminAudit";
 
 export function AdminApp({ slug }: { slug: string[] }) {
   const store = usePlatformStore();
-  const router = useRouter();
+  const user = useAuthStore((s) => s.user);
+
+  if (user && areaOf(user) !== "admin") return <NotAllowed />;
 
   if (store.session.role !== "admin" || !store.session.adminTwoFactorPassed) {
     return (
@@ -37,15 +40,6 @@ export function AdminApp({ slug }: { slug: string[] }) {
             <Link href="/auth?intent=admin" className={buttonClass("primary", "md")}>
               <LogIn className="h-4 w-4" /> Staff sign in
             </Link>
-            <Button
-              variant="outline"
-              onClick={() => {
-                store.adminStepTwo("141141");
-                router.push("/admin");
-              }}
-            >
-              Demo super admin
-            </Button>
           </div>
         </Card>
       </div>

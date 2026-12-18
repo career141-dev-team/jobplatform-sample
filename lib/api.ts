@@ -69,23 +69,42 @@ export function refreshToken(): Promise<boolean> {
   return refreshing;
 }
 
-export async function api<T = void>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+/** One signed request, with the single refresh-and-retry on 401. Returns the raw response. */
+async function send(path: string, init: { method?: string; body?: unknown } = {}): Promise<Response> {
+  const isForm = typeof FormData !== "undefined" && init.body instanceof FormData;
   const call = () =>
-    fetch(apiUrl(path), {
+    fetch(path.startsWith("http") ? path : apiUrl(path), {
       method: init.method ?? "GET",
       credentials: "include",
       headers: {
-        ...(init.body !== undefined ? { "Content-Type": "application/json" } : {}),
+        ...(init.body !== undefined && !isForm ? { "Content-Type": "application/json" } : {}),
         ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
       },
-      body: init.body === undefined ? undefined : JSON.stringify(init.body),
+      body: init.body === undefined ? undefined : isForm ? (init.body as FormData) : JSON.stringify(init.body),
     });
-
   let res = await call();
   if (res.status === 401 && (await refreshToken())) res = await call();
   if (!res.ok) {
     const b = (await res.json().catch(() => ({}))) as { code?: string; message?: string | string[] };
     throw new ApiError(res.status, b.code ?? "ERROR", [b.message].flat().join(" ") || res.statusText);
   }
+  return res;
+}
+
+export async function api<T = void>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+  const res = await send(path, init);
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
+}
+
+/** Download a signed file link (needs the sign-in token, so a plain <a href> would fail) and save it. */
+export async function saveFile(url: string, fileName: string): Promise<void> {
+  const blob = await (await send(url)).blob();
+  const href = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = href;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(href), 10_000);
 }

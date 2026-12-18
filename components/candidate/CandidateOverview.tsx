@@ -35,11 +35,18 @@ import {
   useToast,
 } from "@/components/shared/ui";
 import { JobCard } from "@/components/shared/JobBits";
+import { api } from "@/lib/api";
+import { toJob, type RawJob } from "@/lib/public";
+import { useCall } from "@/lib/candidate";
+import { useAuthStore } from "@/store/useAuthStore";
 
 export function CandidateOverview({ candidate }: { candidate: Candidate }) {
   const store = usePlatformStore();
   const { toast } = useToast();
-  const completion = profileCompletion(candidate);
+  const user = useAuthStore((s) => s.user);
+  // DEMO-06: the profile bar and the recommended jobs are real; applications and messages stay sample data until their tasks.
+  const overview = useCall(() => api<{ progress: { percent: number; missing: string[] }; recommendedJobs: RawJob[] }>("/me/overview"));
+  const completion = { percent: overview.data?.progress.percent ?? 0, missing: overview.data?.progress.missing ?? [] };
   const applications = store.applications
     .filter((a) => a.candidateId === candidate.id)
     .sort((a, b) => +new Date(b.submittedAt) - +new Date(a.submittedAt));
@@ -49,18 +56,12 @@ export function CandidateOverview({ candidate }: { candidate: Candidate }) {
   const unreadNotifications = store.notifications.filter(
     (n) => n.audience === "candidate" && n.recipientId === candidate.id && !n.read,
   ).length;
-  const recommended = store.jobs
-    .filter((j) => j.publicationState === "Live" && !applications.some((a) => a.jobId === j.id))
-    .map((j) => ({ job: j, match: matchCandidateToJob(j, candidate) }))
-    .sort((a, b) => b.match.score - a.match.score)
-    .slice(0, 4);
-  const reminderDue = reviewDue(candidate) && !candidate.reminderDismissed;
 
   return (
     <div className="space-y-6 px-4 py-6 sm:px-6 lg:px-8">
       <PageHeader
-        title={`Good to see you, ${candidate.name.split(" ")[0]}.`}
-        description={`${completion.percent}% profile complete · visibility ${candidate.visibility.toLowerCase()} · ${unreadNotifications} unread update${unreadNotifications === 1 ? "" : "s"}`}
+        title={`Good to see you${user?.fullName ? `, ${user.fullName.split(" ")[0]}` : ""}.`}
+        description={`${completion.percent}% profile complete`}
         actions={
           <>
             <Link
@@ -79,63 +80,11 @@ export function CandidateOverview({ candidate }: { candidate: Candidate }) {
         }
       />
 
-      {candidate.extractionPending && (
-        <div className="flex flex-col gap-2 rounded-md border border-info/30 bg-info-soft/60 px-3.5 py-2.5 sm:flex-row sm:items-center">
-          <Sparkles className="h-4 w-4 shrink-0 text-info" />
-          <div className="flex-1 text-xs leading-relaxed">
-            <span className="font-semibold">CV extraction ready to review.</span>{" "}
-            <span className="text-muted-foreground">
-              We extracted skills and experience from your latest upload. Confirm or correct the details before employers see them.
-            </span>
-          </div>
-          <div className="flex gap-2">
-            <Link href="/candidate/profile" className="rounded-md bg-primary px-2.5 py-1 text-[11px] font-semibold text-primary-foreground transition hover:bg-primary/90">
-              Review extraction
-            </Link>
-            <button
-              onClick={() => {
-                store.updateCandidate(candidate.id, { extractionPending: false });
-                toast("Extracted details marked as reviewed.", "info");
-              }}
-              className="rounded-md border border-border px-2 py-1 text-[11px]"
-            >
-              Dismiss
-            </button>
-          </div>
-        </div>
-      )}
-
-      {reminderDue && (
-        <div className="flex flex-col gap-2 rounded-md border border-warning/30 bg-warning-soft/60 px-3.5 py-2.5 sm:flex-row sm:items-center">
-          <Bell className="h-4 w-4 shrink-0 text-warning" />
-          <div className="flex-1 text-xs leading-relaxed">
-            <span className="font-semibold">Your profile was last updated on {formatDate(candidate.profileUpdatedAt)}.</span>{" "}
-            <span className="text-muted-foreground">Take a minute to review your skills and availability. Updating is optional.</span>
-          </div>
-          <div className="flex gap-2">
-            <Link href="/candidate/profile" className="rounded-md bg-warning px-2 py-1 text-[11px] font-semibold text-white">
-              Review profile
-            </Link>
-            <button
-              onClick={() => {
-                store.dismissProfileReminder(candidate.id);
-                toast("Reminder dismissed for six months.", "info");
-              }}
-              className="rounded-md border border-border px-2 py-1 text-[11px]"
-              aria-label="Dismiss reminder"
-            >
-              <X className="h-3 w-3" />
-            </button>
-          </div>
-        </div>
-      )}
-
       <MetricBand>
         {[
           { label: "Applications", value: applications.filter((a) => a.stage !== "Withdrawn").length, icon: FileText, href: "/candidate/applications", note: `${applications.filter((a) => a.cvViewed).length} with CV viewed` },
           { label: "Saved jobs", value: candidate.savedJobIds.length, icon: Bookmark, href: "/candidate/saved", note: "Shortlist to review later" },
           { label: "Unread messages", value: unreadMessages, icon: MessageSquare, href: "/candidate/messages", note: unreadMessages ? "Employer is waiting" : "You are up to date" },
-          { label: "Profile views", value: candidate.visibility === "Searchable" ? 18 + applications.length * 3 : 0, icon: Eye, href: "/candidate/profile", note: candidate.visibility === "Searchable" ? "Last 30 days · searchable profile" : "Private profile" },
         ].map((stat) => (
           <Metric key={stat.label} {...stat} />
         ))}
@@ -149,22 +98,19 @@ export function CandidateOverview({ candidate }: { candidate: Candidate }) {
                 <h2 className="flex items-center gap-2 text-[17px] font-semibold tracking-tight">
                   <Sparkles className="h-4 w-4 text-primary" /> Recommended for you
                 </h2>
-                <p className="mt-0.5 text-[13px] text-muted-foreground">Ranked by explained requirement alignment.</p>
+                <p className="mt-0.5 text-[13px] text-muted-foreground">Live jobs that fit your preferences.</p>
               </div>
               <Link href="/candidate/jobs" className="text-xs font-medium text-primary hover:underline">
                 All jobs
               </Link>
             </div>
             <div className="grid gap-2.5 md:grid-cols-2">
-              {recommended.map(({ job, match }) => (
-                <div key={job.id}>
-                  <JobCard job={job} matchScore={match.score} />
-                  <div className="mt-0.5 flex items-center gap-1 px-1 text-[11px] text-muted-foreground">
-                    <CheckCircle2 className="h-2.5 w-2.5 text-success" /> {match.meets} requirement{match.meets === 1 ? "" : "s"} met
-                    {match.unknowns > 0 && ` · ${match.unknowns} unknown`}
-                  </div>
-                </div>
+              {(overview.data?.recommendedJobs ?? []).map((raw) => (
+                <JobCard key={raw.id} job={toJob(raw)} />
               ))}
+              {overview.data && overview.data.recommendedJobs.length === 0 && (
+                <p className="text-xs text-muted-foreground">Add job preferences to your profile to get recommendations.</p>
+              )}
             </div>
           </div>
 
@@ -221,9 +167,6 @@ export function CandidateOverview({ candidate }: { candidate: Candidate }) {
             <CardContent className="space-y-2">
               <div className="flex items-end justify-between">
                 <span className="text-2xl font-semibold">{completion.percent}%</span>
-                <span className="text-[11px] text-muted-foreground">
-                  {completion.done}/{completion.total} sections
-                </span>
               </div>
               <Progress value={completion.percent} />
               <p className="text-[11px] leading-relaxed text-muted-foreground">

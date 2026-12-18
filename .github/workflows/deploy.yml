@@ -1,6 +1,6 @@
 # DEMO-03: every merge to main publishes the demo UI to Cloudflare Workers (https://demo.career141.com).
-# The secrets CLOUDFLARE_API_TOKEN (permission: Workers Scripts - Edit, plus Zone DNS - Edit and Workers Routes - Edit
-# on career141.com for the custom domain) and CLOUDFLARE_ACCOUNT_ID are set in GitHub by Sanjeev. None are in the repo.
+# The secrets CLOUDFLARE_API_TOKEN (permission: Workers Scripts - Edit only) and CLOUDFLARE_ACCOUNT_ID are set in GitHub by Sanjeev.
+# None are in the repo. The custom domain demo.career141.com is attached by Sanjeev in the Cloudflare dashboard, not by this deploy.
 name: Deploy
 on:
   push:

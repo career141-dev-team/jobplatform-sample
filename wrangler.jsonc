@@ -5,7 +5,5 @@
   "main": ".open-next/worker.js",
   "compatibility_date": "2025-05-05",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
-  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
-  // The custom domain. The old DNS record for this name (pointing at the demo server) must be deleted first.
-  "routes": [{ "pattern": "demo.career141.com", "custom_domain": true }]
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" }
 }

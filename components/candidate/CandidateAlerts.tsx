@@ -13,6 +13,7 @@ import {
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
+import { JobAlertsPanel } from "@/components/candidate/JobAlertsPanel";
 import { usePlatformStore } from "@/store/usePlatformStore";
 import type { Candidate } from "@/types";
 import { formatDateTime, timeAgo } from "@/lib/utils";
@@ -64,7 +65,7 @@ export function CandidateAlerts({ candidate }: { candidate: Candidate }) {
       <Tabs
         tabs={[
           { id: "inbox", label: "Notifications", count: unread },
-          { id: "preferences", label: "Alert preferences" },
+          { id: "preferences", label: "Job alerts" },
           { id: "resources", label: "Guidance" },
         ]}
         value={tab}
@@ -181,76 +182,7 @@ export function CandidateAlerts({ candidate }: { candidate: Candidate }) {
         </div>
       )}
 
-      {tab === "preferences" && (
-        <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
-          <Card>
-            <CardHeader>
-              <CardTitle>Job alert preferences</CardTitle>
-              <p className="text-xs text-muted-foreground">Customise how often and where Career141 contacts you.</p>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Field label="Frequency" required>
-                  <Select value={frequency} onChange={(e) => setFrequency(e.target.value as Candidate["alerts"]["frequency"])}>
-                    {["Daily", "Weekly", "Fortnightly", "Off"].map((f) => (
-                      <option key={f}>{f}</option>
-                    ))}
-                  </Select>
-                </Field>
-                <Field label="Alert keywords" optional>
-                  <Input value={keywords} onChange={(e) => setKeywords(e.target.value)} placeholder="procurement, SAP, Colombo" />
-                </Field>
-              </div>
-              <div className="space-y-2 rounded-md border border-border p-3">
-                <Toggle checked={email} onChange={setEmail} label="Email alerts" description={`Sent to ${candidate.email}`} />
-                <Toggle checked={inApp} onChange={setInApp} label="In-app notifications" description="Shown in the header bell and Alerts screen." />
-                <Toggle
-                  checked={!paused}
-                  onChange={(v) => setPaused(!v)}
-                  label="Alerts active"
-                  description="Turn off to pause all job alert emails without losing your preferences."
-                />
-              </div>
-              <Button onClick={save}>
-                <Save className="h-3.5 w-3.5" /> Save preferences
-              </Button>
-            </CardContent>
-          </Card>
-
-          <div className="space-y-3">
-            <Card>
-              <CardHeader>
-                <CardTitle>Searchable profile visibility</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-2">
-                <Toggle
-                  checked={candidate.visibility === "Searchable"}
-                  onChange={(v) => {
-                    store.setCandidateVisibility(candidate.id, v ? "Searchable" : "Private");
-                    toast(v ? "Profile is now searchable" : "Profile is now private", "info");
-                  }}
-                  label={candidate.visibility}
-                  description="This is separate from applying. Employers you apply to always see that application."
-                />
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader>
-                <CardTitle>Profile review</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                  Last updated {timeAgo(candidate.profileUpdatedAt)}. Every six months Career141 invites you to review your profile.
-                  Updating is optional and the reminder can be dismissed.
-                </p>
-                <p className="mt-1 text-[11px] text-muted-foreground">
-                  {candidate.reminderDismissed ? "Reminder dismissed." : "Reminder currently visible on your overview."}
-                </p>
-              </CardContent>
-            </Card>
-          </div>
-        </div>
-      )}
+      {tab === "preferences" && <JobAlertsPanel />}
 
       {tab === "resources" && (
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">

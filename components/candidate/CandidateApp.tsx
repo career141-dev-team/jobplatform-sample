@@ -2,10 +2,11 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { LogIn, UserRound } from "lucide-react";
 import { usePlatformStore } from "@/store/usePlatformStore";
-import { Button, Card, EmptyState, LinkButton, buttonClass } from "@/components/shared/ui";
+import { areaOf, useAuthStore } from "@/store/useAuthStore";
+import { NotAllowed } from "@/components/shared/NotAllowed";
+import { Card, EmptyState, LinkButton, buttonClass } from "@/components/shared/ui";
 import { CandidateOverview } from "@/components/candidate/CandidateOverview";
 import { CandidateJobsPage } from "@/components/candidate/CandidateJobsPage";
 import { CandidateSaved } from "@/components/candidate/CandidateSaved";
@@ -18,8 +19,10 @@ import { JobDetailPage } from "@/components/shared/JobDetailPage";
 
 export function CandidateApp({ slug }: { slug: string[] }) {
   const store = usePlatformStore();
-  const router = useRouter();
+  const user = useAuthStore((s) => s.user);
   const candidate = store.candidates.find((c) => c.id === store.session.candidateId);
+
+  if (user && areaOf(user) !== "candidate") return <NotAllowed />;
 
   if (!candidate) {
     return (
@@ -36,15 +39,6 @@ export function CandidateApp({ slug }: { slug: string[] }) {
             <Link href="/auth?intent=candidate" className={buttonClass("primary", "md")}>
               <LogIn className="h-4 w-4" /> Sign in
             </Link>
-            <Button
-              variant="outline"
-              onClick={() => {
-                store.signInCandidate("cand-kasun");
-                router.push("/candidate");
-              }}
-            >
-              Use demo candidate
-            </Button>
             <LinkButton href="/jobs" variant="ghost">
               Browse jobs
             </LinkButton>

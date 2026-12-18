@@ -32,7 +32,7 @@ import {
   Package,
   PanelLeftClose,
   PanelLeftOpen,
-  RotateCcw,
+
   Search,
   Settings,
   ShieldCheck,
@@ -46,6 +46,7 @@ import {
 } from "lucide-react";
 import { cn, COUNTRIES, initials } from "@/lib/utils";
 import { usePlatformStore } from "@/store/usePlatformStore";
+import { useAuthStore } from "@/store/useAuthStore";
 import type { CountryCode, Role } from "@/types";
 import { Avatar, Badge, Button, Modal, buttonClass, useToast } from "@/components/shared/ui";
 
@@ -112,6 +113,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const { toast } = useToast();
   const store = usePlatformStore();
+  const signOutReal = useAuthStore((s) => s.signOut);
   const [navOpen, setNavOpen] = React.useState(false);
   const [collapsed, setCollapsed] = React.useState(false);
   const [paletteOpen, setPaletteOpen] = React.useState(false);
@@ -171,25 +173,6 @@ export function Shell({ children }: { children: React.ReactNode }) {
 
   const isActive = (href: string) => (href.split("/").length === 2 ? pathname === href : pathname.startsWith(href));
 
-  const switchPanel = (role: Role) => {
-    if (role === "guest") {
-      store.setSession({ role: "guest" });
-      router.push("/");
-      return;
-    }
-    if (role === "candidate") {
-      store.signInCandidate("cand-kasun");
-      router.push("/candidate");
-      return;
-    }
-    if (role === "employer") {
-      store.signInEmployer("ceylon-logistics");
-      router.push("/employer");
-      return;
-    }
-    store.setSession({ role: "admin", adminId: "adm-1", adminTwoFactorPassed: true });
-    router.push("/admin");
-  };
 
   const activityCount = isCandidate
     ? counters.candidateMessages
@@ -422,7 +405,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
                       )}
                       <button
                         onClick={() => {
-                          store.signOut();
+                          void signOutReal();
                           setAccountOpen(false);
                           toast("Signed out. You can still browse as a guest.", "info");
                           router.push("/");
@@ -550,13 +533,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
       {inWorkspace && (
         <DemoDock
           onOpenPalette={() => setPaletteOpen(true)}
-          onSwitch={switchPanel}
           activityCount={activityCount}
-          onReset={() => {
-            store.resetDemo();
-            toast("Demo data restored to the seeded state", "success");
-            router.push("/");
-          }}
         />
       )}
 
@@ -619,26 +596,6 @@ export function Shell({ children }: { children: React.ReactNode }) {
                 </div>
               )}
             </div>
-            <div className="border-t border-border p-2.5">
-              <p className="micro-label px-2.5 pb-1.5">Demo panel</p>
-              <div className="grid grid-cols-2 gap-1">
-                {(["guest", "candidate", "employer", "admin"] as Role[]).map((role) => (
-                  <button
-                    key={role}
-                    onClick={() => {
-                      switchPanel(role);
-                      setNavOpen(false);
-                    }}
-                    className={cn(
-                      "rounded-md border px-2 py-1.5 text-[11px] font-medium",
-                      store.session.role === role ? "border-foreground/20 bg-muted text-foreground" : "border-border text-muted-foreground",
-                    )}
-                  >
-                    {roleLabels[role]}
-                  </button>
-                ))}
-              </div>
-            </div>
           </div>
         </div>
       )}
@@ -683,18 +640,13 @@ function relativeTime(iso: string) {
 
 function DemoDock({
   onOpenPalette,
-  onSwitch,
-  onReset,
   activityCount,
 }: {
   onOpenPalette: () => void;
-  onSwitch: (role: Role) => void;
-  onReset: () => void;
   activityCount: number;
 }) {
   const store = usePlatformStore();
   const [open, setOpen] = React.useState(false);
-  const roles: Role[] = ["guest", "candidate", "employer", "admin"];
 
   return (
     <div className="no-print fixed bottom-3 right-3 z-[85] flex flex-col items-end gap-2">
@@ -703,32 +655,13 @@ function DemoDock({
           <div className="flex items-center justify-between border-b border-white/10 px-3 py-2.5">
             <div>
               <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-400">Demo controls</p>
-              <p className="mt-0.5 text-[10px] text-slate-500">Local data · not a real account</p>
+              <p className="mt-0.5 text-[10px] text-slate-500">Sample data · sign-in is real</p>
             </div>
             <span className="flex items-center gap-1 text-[10px] text-emerald-400">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> Live
             </span>
           </div>
           <div className="p-2">
-            <div className="grid grid-cols-2 gap-1">
-              {roles.map((role) => (
-                <button
-                  key={role}
-                  onClick={() => {
-                    onSwitch(role);
-                    setOpen(false);
-                  }}
-                  className={cn(
-                    "rounded-md px-2 py-1.5 text-left text-[11px] font-medium transition",
-                    store.session.role === role
-                      ? "bg-white/10 text-white ring-1 ring-white/15"
-                      : "text-slate-400 hover:bg-white/5 hover:text-slate-200",
-                  )}
-                >
-                  {roleLabels[role]}
-                </button>
-              ))}
-            </div>
             <div className="mt-2 flex gap-1">
               {[1, 2].map((p) => (
                 <button
@@ -752,12 +685,6 @@ function DemoDock({
                 className="flex flex-1 items-center justify-center gap-1 rounded-md border border-white/10 px-2 py-1.5 text-[10px] text-slate-300 hover:bg-white/5"
               >
                 <Search className="h-3 w-3" /> Search
-              </button>
-              <button
-                onClick={onReset}
-                className="flex flex-1 items-center justify-center gap-1 rounded-md border border-white/10 px-2 py-1.5 text-[10px] text-slate-300 hover:bg-white/5"
-              >
-                <RotateCcw className="h-3 w-3" /> Reset
               </button>
             </div>
           </div>

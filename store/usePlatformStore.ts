@@ -63,19 +63,6 @@ export interface PlatformState extends PlatformData {
   setCountry: (country: CountryCode) => void;
   setTheme: (theme: "light" | "dark") => void;
   setSession: (session: Session) => void;
-  signInCandidate: (candidateId: string) => void;
-  signInEmployer: (companyId: string) => void;
-  adminStepOne: (email: string, password: string) => ActionResult;
-  adminStepTwo: (code: string) => ActionResult;
-  signOut: () => void;
-  signupCandidate: (input: { name: string; email: string; password: string; city?: string }) => ActionResult;
-  signupEmployer: (input: {
-    contactName: string;
-    company: string;
-    workEmail: string;
-    password: string;
-    hiringCountry: CountryCode;
-  }) => ActionResult;
 
   toggleSaveJob: (candidateId: string, jobId: string) => void;
   saveSearch: (candidateId: string, name: string, query: string, filterCount: number) => void;
@@ -179,7 +166,6 @@ export interface PlatformState extends PlatformData {
   addAdminRole: (role: AdminRole) => ActionResult;
   logAdminAction: (action: string, target: string, detail: string) => void;
 
-  resetDemo: () => void;
 }
 
 const initialSeed = createSeed();
@@ -204,127 +190,6 @@ export const usePlatformStore = create<PlatformState>()(
       setTheme: (theme) => set({ theme }),
       setSession: (session) => set({ session }),
 
-      signInCandidate: (candidateId) => set({ session: { role: "candidate", candidateId } }),
-      signInEmployer: (companyId) => {
-        const company = get().companies.find((c) => c.id === companyId);
-        set({
-          session: { role: "employer", companyId, employerMemberId: company?.team[0]?.id },
-        });
-      },
-      adminStepOne: (email, password) => {
-        const admin = get().adminRoles.find((a) => a.email.toLowerCase() === email.trim().toLowerCase());
-        if (!admin) return { ok: false, message: "No staff account found for that email." };
-        if (password.length < 6) return { ok: false, message: "Password must be at least 6 characters." };
-        return { ok: true, message: `Verification code sent to ${admin.email}. Demo code: 141141`, id: admin.id };
-      },
-      adminStepTwo: (code) => {
-        if (code.trim() !== "141141") return { ok: false, message: "Incorrect verification code. Demo code is 141141." };
-        const admin = get().adminRoles[0];
-        set({
-          session: { role: "admin", adminId: admin.id, adminTwoFactorPassed: true },
-        });
-        return { ok: true, message: "Two-step verification complete. Welcome back." };
-      },
-      signOut: () => set({ session: defaultSession }),
-
-      signupCandidate: ({ name, email, password, city }) => {
-        if (!name.trim() || !email.trim()) return { ok: false, message: "Name and email are required." };
-        if (password.length < 6) return { ok: false, message: "Password must be at least 6 characters." };
-        if (get().candidates.some((c) => c.email.toLowerCase() === email.toLowerCase())) {
-          return { ok: false, message: "An account already exists for this email. Try signing in." };
-        }
-        const id = uid("cand");
-        const candidate: Candidate = {
-          id,
-          name: name.trim(),
-          email: email.trim(),
-          phone: "",
-          headline: "Candidate on Career141",
-          summary: "",
-          city: city ?? "Colombo",
-          district: "Colombo",
-          country: "LK",
-          skills: [],
-          experience: [],
-          education: [],
-          languages: [],
-          yearsExperience: 0,
-          availability: "Negotiable",
-          workPreference: "Hybrid",
-          expectedSalary: 0,
-          visibility: "Searchable",
-          cvFiles: [],
-          defaultCvId: "",
-          savedJobIds: [],
-          savedSearches: [],
-          followedCompanyIds: [],
-          alerts: { frequency: "Weekly", email: true, inApp: true, paused: false, keywords: "" },
-          profileUpdatedAt: new Date().toISOString(),
-          reminderDismissed: false,
-          extractionPending: false,
-          collectionFlags: [],
-        };
-        set((state) => ({
-          candidates: [candidate, ...state.candidates],
-          session: { role: "candidate", candidateId: id },
-          audit: [auditEntry(name, "candidate", "Candidate account created", email, "Email verification simulated."), ...state.audit],
-        }));
-        return { ok: true, message: "Account created. Add your details to improve your matches.", id };
-      },
-
-      signupEmployer: ({ contactName, company, workEmail, password, hiringCountry }) => {
-        if (!contactName.trim() || !company.trim() || !workEmail.trim()) {
-          return { ok: false, message: "Contact name, company and work email are required." };
-        }
-        if (password.length < 6) return { ok: false, message: "Password must be at least 6 characters." };
-        if (get().companies.some((c) => c.workEmail.toLowerCase() === workEmail.toLowerCase())) {
-          return { ok: false, message: "A company account already uses this work email." };
-        }
-        const id = uid("co");
-        const newCompany: Company = {
-          id,
-          name: company.trim(),
-          initials: company
-            .split(/\s+/)
-            .slice(0, 2)
-            .map((w) => w[0]?.toUpperCase())
-            .join(""),
-          logoColor: "#0f766e",
-          industry: "Other",
-          verified: false,
-          verificationStatus: "Unverified",
-          about: "",
-          website: "",
-          locations: [],
-          contactName,
-          workEmail,
-          phone: "",
-          registrationNo: "",
-          hiringCountry,
-          createdAt: new Date().toISOString(),
-          kycComplete: false,
-          missingDetails: ["Company description", "Business registration certificate", "Registered address"],
-          credits: { jobPosts: 0, cvDownloads: 0, expiresAt: new Date().toISOString() },
-          team: [
-            {
-              id: uid("tm"),
-              name: contactName,
-              email: workEmail,
-              role: "Owner",
-              permissions: { postJobs: true, viewCVs: true, downloadCVs: true, message: true, manageBilling: true },
-            },
-          ],
-        };
-        set((state) => ({
-          companies: [newCompany, ...state.companies],
-          session: { role: "employer", companyId: id },
-          audit: [
-            auditEntry(contactName, "employer", "Employer account created", company, `Hiring country ${hiringCountry}.`),
-            ...state.audit,
-          ],
-        }));
-        return { ok: true, message: "Company account created. Add your company details next.", id };
-      },
 
       toggleSaveJob: (candidateId, jobId) =>
         set((state) => ({
@@ -1589,11 +1454,6 @@ export const usePlatformStore = create<PlatformState>()(
         set((state) => ({
           audit: [auditEntry("Nadeesha Wijeratne", "admin", action, target, detail), ...state.audit],
         })),
-
-      resetDemo: () => {
-        const fresh = createSeed();
-        set({ ...fresh, phase: 1, country: "LK", theme: "light", session: defaultSession });
-      },
     }),
     {
       name: "career141-demo-v1",

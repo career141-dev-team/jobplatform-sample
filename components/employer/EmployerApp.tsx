@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { Building2, LogIn } from "lucide-react";
 import { usePlatformStore } from "@/store/usePlatformStore";
-import { Button, Card, EmptyState, LinkButton, buttonClass } from "@/components/shared/ui";
+import { areaOf, useAuthStore } from "@/store/useAuthStore";
+import { NotAllowed } from "@/components/shared/NotAllowed";
+import { Card, EmptyState, LinkButton, buttonClass } from "@/components/shared/ui";
 import { EmployerOverview } from "@/components/employer/EmployerOverview";
 import { EmployerJobs } from "@/components/employer/EmployerJobs";
 import { VacancyBuilder } from "@/components/employer/VacancyBuilder";
@@ -18,8 +19,10 @@ import { EmployerSettings } from "@/components/employer/EmployerSettings";
 
 export function EmployerApp({ slug }: { slug: string[] }) {
   const store = usePlatformStore();
-  const router = useRouter();
+  const user = useAuthStore((s) => s.user);
   const company = store.companies.find((c) => c.id === store.session.companyId);
+
+  if (user && areaOf(user) !== "employer") return <NotAllowed />;
 
   if (store.session.role !== "employer" || !company) {
     return (
@@ -36,15 +39,6 @@ export function EmployerApp({ slug }: { slug: string[] }) {
             <Link href="/auth?intent=employer" className={buttonClass("primary", "md")}>
               <LogIn className="h-4 w-4" /> Sign in
             </Link>
-            <Button
-              variant="outline"
-              onClick={() => {
-                store.signInEmployer("ceylon-logistics");
-                router.push("/employer");
-              }}
-            >
-              Use demo employer
-            </Button>
           </div>
         </Card>
       </div>

@@ -324,7 +324,6 @@ export default function HomePage() {
                 <button
                   onClick={() => {
                     store.setPhase(2);
-                    store.signInEmployer("ceylon-logistics");
                     window.location.href = "/employer/applications";
                   }}
                   className="mt-2 inline-flex items-center gap-1 text-[11px] font-medium text-foreground underline decoration-border underline-offset-2 hover:decoration-foreground"

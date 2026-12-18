@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Check, KeyRound, Mail, Plus, ShieldCheck, Trash2, UserPlus } from "lucide-react";
 import { usePlatformStore } from "@/store/usePlatformStore";
+import { DeviceSessions } from "@/components/shared/DeviceSessions";
 import type { Company, TeamMember } from "@/types";
 import { formatDate } from "@/lib/utils";
 import {
@@ -362,6 +363,7 @@ export function EmployerSettings({ company, memberId }: { company: Company; memb
           <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
         </Field>
       </Modal>
+      <DeviceSessions />
     </div>
   );
 }

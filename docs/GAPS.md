@@ -107,7 +107,7 @@ One line per thing the UI has (or had) that the API does not do yet. Do not inve
 ## DEMO-11 (Google and LinkedIn sign-in)
 
 - Buttons: "Continue with Google" and "Continue with LinkedIn" on Sign in and Create account (candidate and employer tabs, not staff). They start `GET /auth/login?idp=google|linkedin` (the employer tab adds `as=client`) and come back signed in. A new person gets an account at the first sign-in; the consent step shows, as for any new user.
-- **Not tested live yet.** It needs the real keys on the demo server (they are `replace-me` in `/opt/demo/.env`; a server task, never in the repo) and the two redirect addresses in the Google and LinkedIn consoles. If the realm was imported with the placeholders, the two providers must also be updated in Keycloak, from the server (its admin is not public).
+- **Server set up 21 Dec:** real Google and LinkedIn keys are in `/opt/demo/.env` and in the Keycloak realm `career141`; the LinkedIn redirect address is registered. The Google client still needs `https://auth-demo.career141.com/realms/career141/broker/google/endpoint` added (Google answers `redirect_uri_mismatch` until then). **Not tested with a real sign-in yet.** It needs the real keys on the demo server (they are `replace-me` in `/opt/demo/.env`; a server task, never in the repo) and the two redirect addresses in the Google and LinkedIn consoles. If the realm was imported with the placeholders, the two providers must also be updated in Keycloak, from the server (its admin is not public).
 - What arrives from the provider (BE-05): name, email and photo only. Name and email land in the account (`users.full_name`, `users.email`, email verified). The photo is not stored anywhere (no database column): the API returns it as `photoUrl` from the sign-in token on each call, and it is never used for matching (T-10). LinkedIn gives no work history, so none is read.
 - Email: shown, not editable, by design: it is the verified account email from the provider (changing it would break the account link).
 - "Use my LinkedIn" (or "Use my Google") on the profile (mostly the photo preview: the name already lands in the account at sign-in, so the click often changes nothing in the name field): shown only when the sign-in gave a photo. One click puts the name into the form and shows the photo; nothing is saved until "Save changes". Email is not editable on the profile (it is the account email). The photo is only shown, not saved, because the API has no place for it. The API does not say which provider signed the user in, so the button decides by the photo's host (`licdn.com` or `googleusercontent.com`); a LinkedIn user with no photo sees no button.
@@ -117,3 +117,16 @@ One line per thing the UI has (or had) that the API does not do yet. Do not inve
 - Backend request: return which provider signed the user in (`idp`) in `GET /auth/me`, so the button does not have to guess from the photo host. LinkedIn photo links expire; an expired one is hidden.
 - Not decided: saving the provider photo (needs a database column and consent wording; the director recommends not storing it at launch).
 - Staff cannot use Google or LinkedIn (the API refuses staff emails); the staff tab has no buttons.
+- Delete account: signs the user out at once and the API erases the data after 30 days. The live test (21 Dec) showed the API refuses the deleted user, but see the launch blocker below.
+
+## DEMO-06 live test findings (21 Dec 2026)
+
+- Launch blocker (backend): `DELETE /me/account` hides the profile and the API refuses the user (`/auth/me` gives 401), but the Keycloak user stays enabled, so the old email and password still pass the sign-in page. The backend must disable or remove the Keycloak user too (PDPA). The UI now shows "This account was deleted or is no longer active" after such a sign-in.
+- FIXED 21 Dec: demo R2 bucket `jobs-files-demo` and a key limited to it are now in `/opt/demo/.env`; ClamAV restarted and healthy. Retest CV upload, download and "Download my data".
+- (was) Launch need (also demo-blocking): no R2 storage is set in `/opt/demo/.env`, so CV upload, CV download and "Download my data" answer 503 / "File storage is not set up yet". They cannot be tested on the demo until a demo bucket and key are added.
+- Launch need (also demo-blocking): the ClamAV container was unhealthy (clamd not running), so uploads fail the virus scan until it is restarted. A CV upload without a virus scan must never go live.
+- Demo-only limit: WhatsApp is not connected, so phone codes always arrive by the email backup (Mailpit) and the phone can never reach "Verified" on the demo.
+- Phone: the bot check now shows after the API asks for it (after 2 codes in an hour). On the demo it uses Cloudflare's always-pass test key.
+- To test once R2 exists: the 30-day erase after Delete my account also removes the CV files from R2; CV download and Download my data work.
+- No support page or email exists to link from "contact support" yet.
+- Release checklist: production needs a real Turnstile site key (the demo uses Cloudflare's always-pass test key).

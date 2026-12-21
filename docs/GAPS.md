@@ -56,3 +56,19 @@ One line per thing the UI has (or had) that the API does not do yet. Do not inve
 - Director decisions still open: whether salary is always shown to candidates (E-04 vs T-05); prices and VAT (B-02, B-04); PayHere plus bank transfer vs Stripe, and a manual-invoice path.
 - Not built, needed before launch: close a job with the "vacancy closed" message to applicants (E-19), the credits pill, role by chat, pasted text and poster reading (E-02, E-03).
 
+## DEMO-09 (employer: applicants, messages, company)
+
+- Shortlist: the API has no employer "shortlist" action. An employer can mark an applicant Reviewed or Not suitable (Not suitable tells the candidate once, and can be taken back). The status SHORTLISTED exists but nothing sets it, so the screen has no Shortlist button. The spec wants Applied, shortlisted, on hold, not selected and hired at launch (see the proposal notes): needs a backend task.
+- Applicants: one job at a time, filtered by New, Reviewed or Not suitable. Not built: search chips, sort by match, match evidence, AI summary, "wrong match" flag, salary filters, bulk actions, the three-pane layout. The API has all of these.
+- CV and contact: "Download CV" and "Show contact details" are built. Each is logged, and charges against the company's allowance after the free first use. The screen does not show the remaining allowance.
+- Opening an applicant marks it Reviewed and tells the candidate their CV was seen (the API does this). Nothing on the screen warns the employer first.
+- Messages: text only. Attachments, live updates (WebSocket) and the unread badge in the side menu are not built; the conversation list refreshes when opened.
+- Company page: name, about, website, industry and size can be edited. Logo, banner, locations and the verification request (`/verification-reviews`) are not built. Saving needs company admin or the manage-company permission.
+- Hidden for a signed-in client (the API has them, not wired in this task): overview numbers (`/overview`), team and invitations (`/members`, `/invitations`), billing, invoices and credits, analytics, candidate search and campaigns. These screens show "Not connected on the demo yet" instead of the sample company's data.
+- Done-when on the demo: the 20 live jobs belong to four demo companies (not Ceylon Logistics, which has none live), and no job can go live from DEMO-08 until PayHere keys are set. The candidate must apply to one of the existing live jobs, and the employer signs in as that company's admin.
+- Open-to-view: a profile opens only after "View profile", because the API marks it Reviewed and tells the candidate their CV was seen. The API stays as it is (director-approved alert); the director may still want an explicit "mark reviewed" instead.
+- Allowance: a note warns that a CV or contact use may draw on the plan's allowance. The remaining allowance is not shown.
+- Not built: the reply-within promise and the count of applicants past it, age or notice period in the list (age shown to clients is still open: C-15 vs T-10), paging past 50 applicants, an unread badge on the Messages menu link, a plain "ask your admin" message on a refused company save, a check that messaging an applicant marked Not suitable behaves as the spec wants.
+- Done-when, PR note: met except "shortlists them", which needs a backend task (a shortlist action, plus On hold and Hired). Team, billing, analytics and overview numbers are skipped although the API has them: separate tasks, billing and credits first.
+- Not tested in a browser. Test order: a candidate applies to a live job of a demo company, that company's admin signs in, opens the applicant, marks Reviewed, sends a message, the candidate reads it. Also Ceylon Logistics (no live jobs): it should say "No live jobs yet".
+

@@ -19,6 +19,9 @@ import { EmployerSettings } from "@/components/employer/EmployerSettings";
 import { CompanySetup, QuickPost } from "@/components/employer/CompanyStart";
 import { MyJobs } from "@/components/employer/MyJobs";
 import { PostJob } from "@/components/employer/PostJob";
+import { Applicants } from "@/components/employer/Applicants";
+import { EmployerInbox } from "@/components/employer/EmployerInbox";
+import { CompanyPage } from "@/components/employer/CompanyPage";
 
 export function EmployerApp({ slug }: { slug: string[] }) {
   const store = usePlatformStore();
@@ -68,6 +71,27 @@ export function EmployerApp({ slug }: { slug: string[] }) {
   const [view, id] = slug;
 
   const node = (() => {
+    // DEMO-09: a signed-in client sees real data or an honest "not connected yet", never the sample company's numbers.
+    if (companyId && view !== "jobs") {
+      if (view === "applications") return <Applicants companyId={companyId} />;
+      if (view === "messages") return <EmployerInbox companyId={companyId} />;
+      if (view === "company") return <CompanyPage companyId={companyId} />;
+      return (
+        <div className="px-4 py-16">
+          <EmptyState
+            icon={Building2}
+            title={view ? "Not connected on the demo yet" : "Welcome back"}
+            description={view ? "This screen is not built on the live service yet. Jobs, applications, messages and the company page are." : "Post a vacancy, review applicants or message candidates."}
+            action={
+              <div className="flex justify-center gap-2">
+                <LinkButton href="/employer/jobs/new">Post a vacancy</LinkButton>
+                <LinkButton href="/employer/applications">Applications</LinkButton>
+              </div>
+            }
+          />
+        </div>
+      );
+    }
     switch (view) {
       case undefined:
         return <EmployerOverview company={company} />;

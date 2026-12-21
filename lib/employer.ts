@@ -118,3 +118,73 @@ export const quickPostCode = (email: string, captchaToken: string) =>
   api<{ sent: boolean }>("/quick-post/code", { method: "POST", body: { email, captchaToken } });
 export const quickPostVerify = (body: { email: string; code: string; companyName: string; hiringCountry: string; acceptTerms: boolean; acceptPrivacy: boolean }) =>
   api<{ accessToken: string; companyId: string }>("/quick-post/verify", { method: "POST", body });
+
+// ---------- applicants (DEMO-09) ----------
+export interface Applicant {
+  id: string;
+  state: "UNREAD" | "REVIEWED" | "NOT_SUITABLE";
+  status: string;
+  submittedAt: string | null;
+  hasCv: boolean;
+  fullName: string | null;
+  headline: string | null;
+  location: string | null;
+  availability: string | null;
+  expectedSalary: number | null;
+  cvDownloaded?: boolean;
+  contactRevealed?: boolean;
+}
+export interface ApplicantDetail extends Applicant {
+  profile: Record<string, unknown> | null;
+  answers: { questionId: string; prompt: string; answer: unknown; dealBreaker: boolean; expected: string | null; meetsExpected: boolean | null }[];
+}
+const jobPath = (c: string, j: string) => `/companies/${c}/jobs/${j}/applications`;
+export const listApplicants = (c: string, j: string, state = "") =>
+  api<Paged<Applicant>>(`${jobPath(c, j)}?limit=50${state ? `&state=${state}` : ""}`);
+/** Opening an applicant marks it Reviewed and logs the CV view (the candidate's "picked up" alert). */
+export const getApplicant = (c: string, j: string, a: string) => api<ApplicantDetail>(`${jobPath(c, j)}/${a}`);
+export const setApplicantState = (c: string, j: string, a: string, state: Applicant["state"]) =>
+  api<Applicant>(`${jobPath(c, j)}/${a}`, { method: "PATCH", body: { state } });
+export const cvLink = (c: string, j: string, a: string) => api<{ url: string }>(`${jobPath(c, j)}/${a}/cv-download`, { method: "POST" });
+export const revealContact = (c: string, j: string, a: string) =>
+  api<{ email: string | null; phone: string | null }>(`${jobPath(c, j)}/${a}/contact`, { method: "POST" });
+
+// ---------- messages ----------
+export interface Conversation {
+  id: string;
+  applicationId: string;
+  jobId: string;
+  jobTitle?: string;
+  candidateName?: string;
+  lastMessage: { body: string; senderId: string; createdAt: string } | null;
+  unread: number;
+  lastMessageAt: string;
+}
+export interface Message {
+  id: string;
+  senderId: string;
+  body: string;
+  attachment: { name: string } | null;
+  createdAt: string;
+}
+export const listConversations = (c: string) => api<Paged<Conversation>>(`/companies/${c}/conversations?limit=50`);
+export const listMessages = (id: string) => api<Paged<Message>>(`/conversations/${id}/messages?limit=100`);
+export const markConversationRead = (id: string) => api<{ unread: number }>(`/conversations/${id}/read`, { method: "POST" });
+export const replyMessage = (id: string, body: string) => api<Message>(`/conversations/${id}/messages`, { method: "POST", body: { body } });
+/** The first message to an applicant opens the conversation. */
+export const startConversation = (c: string, applicationId: string, body: string) =>
+  api<Message & { conversationId: string }>(`/companies/${c}/applications/${applicationId}/messages`, { method: "POST", body: { body } });
+
+// ---------- company page ----------
+export interface CompanyView {
+  id: string;
+  name: string;
+  about: string | null;
+  website: string | null;
+  size: string | null;
+  countryCode: string;
+  verified: boolean;
+  industry: { id: string; name: string } | null;
+}
+export const getCompany = (id: string) => api<CompanyView>(`/companies/${id}`);
+export const updateCompany = (id: string, body: Record<string, unknown>) => api<CompanyView>(`/companies/${id}`, { method: "PATCH", body });

@@ -32,7 +32,7 @@ declare global {
 }
 
 /** The bot check the sign-up endpoint requires. */
-function Turnstile({ onToken }: { onToken: (t: string) => void }) {
+export function Turnstile({ onToken }: { onToken: (t: string) => void }) {
   const ref = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
     const draw = () => {

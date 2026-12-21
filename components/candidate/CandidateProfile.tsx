@@ -1,24 +1,28 @@
 "use client";
 
+// The candidate's profile on the real backend (DEMO-06): read with GET /me/profile, save with PATCH and the item endpoints.
 import * as React from "react";
-import {
-  BadgeCheck,
-  Check,
-  Eye,
-  EyeOff,
-  FileText,
-  Plus,
-  Save,
-  Sparkles,
-  Trash2,
-  Upload,
-  X,
-} from "lucide-react";
-import { usePlatformStore } from "@/store/usePlatformStore";
+import { Eye, Pencil, Plus, Save, Trash2, X } from "lucide-react";
 import { DeviceSessions } from "@/components/shared/DeviceSessions";
-import type { Candidate, CandidateEducation, CandidateExperience, CVFile } from "@/types";
-import { formatDate, uid } from "@/lib/utils";
-import { profileCompletion, reviewDue } from "@/lib/profile";
+import { CvCard, PhoneCard, PrivacyCard } from "@/components/candidate/CandidateSettings";
+import { loadChildren, loadReference, useLoad, type Place } from "@/lib/public";
+import {
+  AVAILABILITY,
+  addItem,
+  editItem,
+  errorText,
+  getProfile,
+  listEducationLevels,
+  patchProfile,
+  removeItem,
+  searchSkills,
+  setPreferences,
+  setSkills,
+  type Education,
+  type Experience,
+  type Profile,
+  type Ref,
+} from "@/lib/candidate";
 import {
   Alert,
   Badge,
@@ -36,397 +40,87 @@ import {
   useToast,
 } from "@/components/shared/ui";
 
-export function CandidateProfile({ candidate }: { candidate: Candidate }) {
-  const store = usePlatformStore();
-  const { toast } = useToast();
-  const completion = profileCompletion(candidate);
-  const [form, setForm] = React.useState({
-    name: candidate.name,
-    email: candidate.email,
-    phone: candidate.phone,
-    headline: candidate.headline,
-    summary: candidate.summary,
-    city: candidate.city,
-    district: candidate.district,
-    availability: candidate.availability,
-    workPreference: candidate.workPreference,
-    expectedSalary: candidate.expectedSalary,
-  });
-  const [skills, setSkills] = React.useState<string[]>(candidate.skills);
-  const [skillDraft, setSkillDraft] = React.useState("");
-  const [experience, setExperience] = React.useState<CandidateExperience[]>(candidate.experience);
-  const [education, setEducation] = React.useState<CandidateEducation[]>(candidate.education);
-  const [languages, setLanguages] = React.useState(candidate.languages.join(", "));
+const MISSING: Record<string, string> = {
+  details: "name, headline and summary",
+  location: "location",
+  experience: "work experience",
+  education: "education",
+  skills: "skills",
+  preferences: "job preferences",
+  availability: "availability and expected salary",
+};
+const EMPLOYMENT: [string, string][] = [
+  ["FULL_TIME", "Full-time"],
+  ["PART_TIME", "Part-time"],
+  ["CONTRACT", "Contract"],
+  ["INTERNSHIP", "Internship"],
+  ["TEMPORARY", "Temporary"],
+];
+const WORKPLACE: [string, string][] = [
+  ["ONSITE", "Onsite"],
+  ["HYBRID", "Hybrid"],
+  ["REMOTE", "Remote"],
+];
 
+export function CandidateProfile(_props: { candidate?: unknown }) {
+  const [profile, setProfile] = React.useState<Profile | null>(null);
+  const [error, setError] = React.useState("");
   React.useEffect(() => {
-    setForm({
-      name: candidate.name,
-      email: candidate.email,
-      phone: candidate.phone,
-      headline: candidate.headline,
-      summary: candidate.summary,
-      city: candidate.city,
-      district: candidate.district,
-      availability: candidate.availability,
-      workPreference: candidate.workPreference,
-      expectedSalary: candidate.expectedSalary,
-    });
-    setSkills(candidate.skills);
-    setExperience(candidate.experience);
-    setEducation(candidate.education);
-    setLanguages(candidate.languages.join(", "));
-  }, [candidate.id]);
+    getProfile().then(setProfile, (e) => setError(errorText(e)));
+  }, []);
 
-  const save = () => {
-    store.updateCandidate(candidate.id, {
-      ...form,
-      skills,
-      experience,
-      education,
-      languages: languages.split(",").map((l) => l.trim()).filter(Boolean),
-    });
-    toast("Profile updated. Future applications use these details; past snapshots stay unchanged.", "success");
-  };
+  if (error) {
+    return (
+      <div className="px-4 py-6 sm:px-6 lg:px-8">
+        <Alert tone="warning" title="Could not load your profile">
+          {error}
+        </Alert>
+      </div>
+    );
+  }
+  if (!profile) return <p className="px-4 py-16 text-center text-xs text-muted-foreground">Loading your profile…</p>;
+  return <ProfileView profile={profile} setProfile={setProfile} />;
+}
 
-  const uploadCv = (file: File) => {
-    const cv: CVFile = {
-      id: uid("cv"),
-      label: file.name.replace(/\.(pdf|docx?|txt)$/i, ""),
-      fileName: file.name,
-      updatedAt: new Date().toISOString(),
-      content: {
-        headline: form.headline,
-        summary: form.summary,
-        skills,
-        yearsExperience: candidate.yearsExperience,
-        education: education.map((e) => e.qualification).join(", "),
-        experience: experience.map((e) => ({ title: e.title, company: e.company, period: e.period, description: e.description })),
-      },
-    };
-    store.addCandidateCv(candidate.id, cv);
-    toast("CV uploaded. Extraction review is ready below.", "success");
+type Save = (job: () => Promise<Profile>, done?: string) => Promise<boolean>;
+
+function ProfileView({ profile, setProfile }: { profile: Profile; setProfile: (p: Profile) => void }) {
+  const { toast } = useToast();
+  const [error, setError] = React.useState("");
+
+  // run a save, keep the whole profile the API returns, show the API's own error text
+  const save: Save = async (job, done = "Saved.") => {
+    setError("");
+    try {
+      setProfile(await job());
+      toast(done, "success");
+      return true;
+    } catch (e) {
+      setError(errorText(e));
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return false;
+    }
   };
 
   return (
     <div className="px-4 py-6 sm:px-6 lg:px-8">
-      <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-[26px] font-semibold leading-tight tracking-[-0.02em]">My profile</h1>
-          <p className="text-xs text-muted-foreground">
-            Editable CV sections, visibility controls and extraction review. Optional profile details can wait.
-          </p>
-        </div>
-        <Button onClick={save}>
-          <Save className="h-3.5 w-3.5" /> Save changes
-        </Button>
+      <div className="mb-3">
+        <h1 className="text-[26px] font-semibold leading-tight tracking-[-0.02em]">My profile</h1>
+        <p className="text-xs text-muted-foreground">Your details, CV and settings. Optional details can wait.</p>
       </div>
+      {error && (
+        <div className="mb-3">
+          <Alert tone="destructive">{error}</Alert>
+        </div>
+      )}
 
       <div className="grid gap-4 xl:grid-cols-[1fr_320px]">
         <div className="space-y-3.5">
-          {candidate.extractionPending && (
-            <Card className="border-info/30 bg-info-soft/30">
-              <CardContent className="space-y-2">
-                <div className="flex items-start gap-2">
-                  <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-info" />
-                  <div className="flex-1">
-                    <p className="text-xs font-semibold">CV extraction review</p>
-                    <p className="text-xs leading-relaxed text-muted-foreground">
-                      We extracted the following from your latest upload. Confirm to apply it to your profile, or edit any field first.
-                    </p>
-                  </div>
-                </div>
-                <div className="grid gap-2 rounded-md border border-border bg-card p-2.5 text-xs sm:grid-cols-2">
-                  <div>
-                    <p className="text-[11px] tracking-wide text-muted-foreground">Headline</p>
-                    <p className="font-medium">{candidate.headline}</p>
-                  </div>
-                  <div>
-                    <p className="text-[11px] tracking-wide text-muted-foreground">Skills found</p>
-                    <p className="font-medium">{candidate.skills.slice(0, 4).join(", ")}</p>
-                  </div>
-                  <div>
-                    <p className="text-[11px] tracking-wide text-muted-foreground">Experience</p>
-                    <p className="font-medium">{candidate.yearsExperience} years</p>
-                  </div>
-                  <div>
-                    <p className="text-[11px] tracking-wide text-muted-foreground">Education</p>
-                    <p className="font-medium">{candidate.education[0]?.qualification}</p>
-                  </div>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    size="sm"
-                    onClick={() => {
-                      store.updateCandidate(candidate.id, { extractionPending: false });
-                      toast("Extracted details confirmed and applied.", "success");
-                    }}
-                  >
-                    <Check className="h-3.5 w-3.5" /> Confirm extraction
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => {
-                      store.updateCandidate(candidate.id, { extractionPending: false });
-                      toast("Extraction discarded. Your existing details were kept.", "info");
-                    }}
-                  >
-                    Discard
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
-          )}
-
-          {reviewDue(candidate) && !candidate.reminderDismissed && (
-            <Alert
-              tone="warning"
-              title="Six-month profile review"
-              action={
-                <button
-                  onClick={() => {
-                    store.dismissProfileReminder(candidate.id);
-                    toast("Reminder dismissed for six months.", "info");
-                  }}
-                  className="text-[11px] underline"
-                >
-                  Dismiss
-                </button>
-              }
-            >
-              Your profile was last reviewed on {formatDate(candidate.profileUpdatedAt)}. Confirm your skills and availability are
-              still current — updating is optional.
-            </Alert>
-          )}
-
-          <Card>
-            <CardHeader>
-              <CardTitle>Personal details</CardTitle>
-            </CardHeader>
-            <CardContent className="grid gap-3 sm:grid-cols-2">
-              <Field label="Full name" required>
-                <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-              </Field>
-              <Field label="Email" required>
-                <Input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
-              </Field>
-              <Field label="Phone" required>
-                <Input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
-              </Field>
-              <Field label="City">
-                <Input value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} />
-              </Field>
-              <Field label="District">
-                <Select value={form.district} onChange={(e) => setForm({ ...form, district: e.target.value })}>
-                  {["Colombo", "Kandy", "Galle", "Kurunegala", "Gampaha", "Matara"].map((d) => (
-                    <option key={d}>{d}</option>
-                  ))}
-                </Select>
-              </Field>
-              <Field label="Languages" optional hint="Comma separated">
-                <Input value={languages} onChange={(e) => setLanguages(e.target.value)} placeholder="English, Sinhala, Tamil" />
-              </Field>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle>Professional summary</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <Field label="Headline" required hint="Appears at the top of your profile and applications.">
-                <Input value={form.headline} onChange={(e) => setForm({ ...form, headline: e.target.value })} />
-              </Field>
-              <Field label="Summary" optional>
-                <Textarea value={form.summary} onChange={(e) => setForm({ ...form, summary: e.target.value })} rows={4} />
-              </Field>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="flex-row items-center justify-between">
-              <CardTitle>Skills</CardTitle>
-              <Badge tone="muted">{skills.length} listed</Badge>
-            </CardHeader>
-            <CardContent className="space-y-2">
-              <div className="flex flex-wrap gap-1.5">
-                {skills.map((skill) => (
-                  <span
-                    key={skill}
-                    className="inline-flex items-center gap-1 rounded-full border border-primary/20 bg-primary-soft px-2 py-1 text-xs text-primary"
-                  >
-                    {skill}
-                    <button onClick={() => setSkills(skills.filter((s) => s !== skill))} aria-label={`Remove ${skill}`}>
-                      <X className="h-2.5 w-2.5" />
-                    </button>
-                  </span>
-                ))}
-              </div>
-              <div className="flex gap-2">
-                <Input
-                  value={skillDraft}
-                  onChange={(e) => setSkillDraft(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && skillDraft.trim()) {
-                      e.preventDefault();
-                      if (!skills.includes(skillDraft.trim())) setSkills([...skills, skillDraft.trim()]);
-                      setSkillDraft("");
-                    }
-                  }}
-                  placeholder="Add a skill and press Enter"
-                />
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    if (skillDraft.trim() && !skills.includes(skillDraft.trim())) setSkills([...skills, skillDraft.trim()]);
-                    setSkillDraft("");
-                  }}
-                >
-                  <Plus className="h-3.5 w-3.5" /> Add
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="flex-row items-center justify-between">
-              <CardTitle>Work experience</CardTitle>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() =>
-                  setExperience([
-                    { id: uid("exp"), title: "", company: "", period: "", description: "" },
-                    ...experience,
-                  ])
-                }
-              >
-                <Plus className="h-3 w-3" /> Add role
-              </Button>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {experience.map((exp, i) => (
-                <div key={exp.id} className="rounded-md border border-border p-3">
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    <Field label="Job title" required>
-                      <Input
-                        value={exp.title}
-                        onChange={(e) => setExperience(experience.map((x) => (x.id === exp.id ? { ...x, title: e.target.value } : x)))}
-                      />
-                    </Field>
-                    <Field label="Company" required>
-                      <Input
-                        value={exp.company}
-                        onChange={(e) => setExperience(experience.map((x) => (x.id === exp.id ? { ...x, company: e.target.value } : x)))}
-                      />
-                    </Field>
-                    <Field label="Period">
-                      <Input
-                        value={exp.period}
-                        onChange={(e) => setExperience(experience.map((x) => (x.id === exp.id ? { ...x, period: e.target.value } : x)))}
-                        placeholder="2021 — Present"
-                      />
-                    </Field>
-                    <div className="flex items-end justify-end">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="text-destructive"
-                        onClick={() => setExperience(experience.filter((x) => x.id !== exp.id))}
-                      >
-                        <Trash2 className="h-3 w-3" /> Remove
-                      </Button>
-                    </div>
-                  </div>
-                  <Field label="Description" optional className="mt-2">
-                    <Textarea
-                      value={exp.description}
-                      rows={2}
-                      onChange={(e) =>
-                        setExperience(experience.map((x) => (x.id === exp.id ? { ...x, description: e.target.value } : x)))
-                      }
-                    />
-                  </Field>
-                  <p className="mt-1 text-[11px] text-muted-foreground">Role {i + 1}</p>
-                </div>
-              ))}
-              {experience.length === 0 && <p className="text-xs text-muted-foreground">No experience added yet.</p>}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="flex-row items-center justify-between">
-              <CardTitle>Education</CardTitle>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setEducation([{ id: uid("edu"), qualification: "", institution: "", year: "" }, ...education])}
-              >
-                <Plus className="h-3 w-3" /> Add qualification
-              </Button>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {education.map((edu) => (
-                <div key={edu.id} className="grid gap-2 rounded-md border border-border p-3 sm:grid-cols-[1fr_1fr_80px_auto]">
-                  <Field label="Qualification">
-                    <Input
-                      value={edu.qualification}
-                      onChange={(e) => setEducation(education.map((x) => (x.id === edu.id ? { ...x, qualification: e.target.value } : x)))}
-                    />
-                  </Field>
-                  <Field label="Institution">
-                    <Input
-                      value={edu.institution}
-                      onChange={(e) => setEducation(education.map((x) => (x.id === edu.id ? { ...x, institution: e.target.value } : x)))}
-                    />
-                  </Field>
-                  <Field label="Year">
-                    <Input
-                      value={edu.year}
-                      onChange={(e) => setEducation(education.map((x) => (x.id === edu.id ? { ...x, year: e.target.value } : x)))}
-                    />
-                  </Field>
-                  <div className="flex items-end">
-                    <Button variant="ghost" size="icon" onClick={() => setEducation(education.filter((x) => x.id !== edu.id))}>
-                      <Trash2 className="h-3 w-3 text-destructive" />
-                    </Button>
-                  </div>
-                </div>
-              ))}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle>Job preferences & availability</CardTitle>
-            </CardHeader>
-            <CardContent className="grid gap-3 sm:grid-cols-2">
-              <Field label="Availability">
-                <Select value={form.availability} onChange={(e) => setForm({ ...form, availability: e.target.value })}>
-                  {["Immediate", "2 weeks notice", "1 month notice", "Negotiable"].map((a) => (
-                    <option key={a}>{a}</option>
-                  ))}
-                </Select>
-              </Field>
-              <Field label="Preferred arrangement">
-                <Select
-                  value={form.workPreference}
-                  onChange={(e) => setForm({ ...form, workPreference: e.target.value as Candidate["workPreference"] })}
-                >
-                  {["Onsite", "Hybrid", "Remote"].map((a) => (
-                    <option key={a}>{a}</option>
-                  ))}
-                </Select>
-              </Field>
-              <Field label="Expected monthly salary (LKR)" optional hint="Used only for matching context, never shown publicly.">
-                <Input
-                  type="number"
-                  value={form.expectedSalary}
-                  onChange={(e) => setForm({ ...form, expectedSalary: Number(e.target.value) })}
-                />
-              </Field>
-            </CardContent>
-          </Card>
+          <DetailsCard profile={profile} save={save} />
+          <SkillsCard profile={profile} save={save} />
+          <ExperienceCard profile={profile} save={save} />
+          <EducationCard profile={profile} save={save} />
+          <PreferencesCard profile={profile} save={save} />
         </div>
 
         <div className="space-y-3">
@@ -434,14 +128,13 @@ export function CandidateProfile({ candidate }: { candidate: Candidate }) {
             <CardContent>
               <div className="flex items-center justify-between">
                 <p className="text-xs font-semibold">Profile completion</p>
-                <span className="text-lg font-semibold">{completion.percent}%</span>
+                <span className="text-lg font-semibold">{profile.progress.percent}%</span>
               </div>
-              <Progress value={completion.percent} className="mt-2" />
-              <p className="mt-1.5 text-[11px] text-muted-foreground">
-                {completion.done}/{completion.total} sections · optional details can wait
-              </p>
-              {completion.missing.length > 0 && (
-                <p className="mt-1 text-[11px] text-muted-foreground">Missing: {completion.missing.join(", ")}</p>
+              <Progress value={profile.progress.percent} className="mt-2" />
+              {profile.progress.missing.length > 0 && (
+                <p className="mt-1.5 text-[11px] text-muted-foreground">
+                  Still to add: {profile.progress.missing.map((m) => MISSING[m] ?? m).join(", ")}
+                </p>
               )}
             </CardContent>
           </Card>
@@ -452,86 +145,493 @@ export function CandidateProfile({ candidate }: { candidate: Candidate }) {
             </CardHeader>
             <CardContent className="space-y-2">
               <Toggle
-                checked={candidate.visibility === "Searchable"}
-                onChange={(v) => {
-                  store.setCandidateVisibility(candidate.id, v ? "Searchable" : "Private");
-                  toast(v ? "Profile is searchable by permitted recruiters" : "Profile is private", "info");
-                }}
-                label={candidate.visibility === "Searchable" ? "Visible in candidate search" : "Private profile"}
+                checked={profile.visibleToRecruiters}
+                onChange={(v) =>
+                  save(() => patchProfile({ visibleToRecruiters: v }), v ? "Your profile is searchable by employers." : "Your profile is private.")
+                }
+                label={profile.visibleToRecruiters ? "Visible in candidate search" : "Private profile"}
                 description="Separate from applying: applications always share your details with that employer."
               />
               <div className="rounded-md bg-muted/40 p-2 text-[11px] leading-relaxed text-muted-foreground">
                 <Eye className="mr-1 inline h-3 w-3" />
-                When searchable, employers with CV access can find your profile. They still need permission to download your CV
-                or see contact details.
+                When searchable, employers with CV access can find your profile. They still need permission to download your CV or see contact details.
               </div>
             </CardContent>
           </Card>
 
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center justify-between">
-                CV files <Badge tone="muted">{candidate.cvFiles.length}</Badge>
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-2">
-              {candidate.cvFiles.map((cv) => (
-                <div key={cv.id} className="rounded-md border border-border p-2">
-                  <div className="flex items-start gap-2">
-                    <FileText className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-xs font-medium">{cv.label}</p>
-                      <p className="truncate text-[11px] text-muted-foreground">{cv.fileName}</p>
-                      <p className="text-[11px] text-muted-foreground">Updated {formatDate(cv.updatedAt)}</p>
-                    </div>
-                    {candidate.defaultCvId === cv.id ? (
-                      <Badge tone="success">
-                        <BadgeCheck className="mr-0.5 h-2.5 w-2.5" /> Default
-                      </Badge>
-                    ) : (
-                      <button
-                        onClick={() => {
-                          store.setDefaultCv(candidate.id, cv.id);
-                          toast("Default CV updated", "info");
-                        }}
-                        className="text-[11px] text-primary hover:underline"
-                      >
-                        Set default
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))}
-              <label className="flex cursor-pointer items-center justify-center gap-1.5 rounded-md border border-dashed border-border py-2 text-xs font-medium text-primary hover:bg-muted/40">
-                <Upload className="h-3 w-3" /> Upload CV
-                <input
-                  type="file"
-                  accept=".pdf,.doc,.docx"
-                  className="hidden"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (file) uploadCv(file);
-                  }}
-                />
-              </label>
-              <p className="text-[11px] leading-relaxed text-muted-foreground">
-                Uploads are stored with the application snapshot at submission time. Replacing a CV never changes past applications.
-              </p>
-            </CardContent>
-          </Card>
-
-          <Card className="bg-muted/30">
-            <CardContent className="text-[11px] leading-relaxed text-muted-foreground">
-              <p className="mb-1 flex items-center gap-1 font-semibold text-foreground">
-                <EyeOff className="h-3 w-3" /> Privacy
-              </p>
-              Your contact details are shared only with employers you apply to, or where a package permits contact access. You can
-              switch visibility off at any time.
-            </CardContent>
-          </Card>
+          <CvCard />
+          <PhoneCard />
+          <PrivacyCard />
         </div>
       </div>
       <DeviceSessions />
+    </div>
+  );
+}
+
+// ---------- details ----------
+function DetailsCard({ profile, save }: { profile: Profile; save: Save }) {
+  const reference = useLoad(loadReference, []).data;
+  const [form, setForm] = React.useState({
+    fullName: profile.fullName ?? "",
+    headline: profile.headline ?? "",
+    summary: profile.summary ?? "",
+    dateOfBirth: profile.dateOfBirth ?? "",
+    availability: profile.availability ?? "",
+    salary: profile.expectedSalary ? String(profile.expectedSalary.amount / 100) : "",
+    openToWork: profile.openToWork,
+  });
+  const [province, setProvince] = React.useState("");
+  const [district, setDistrict] = React.useState("");
+  const [city, setCity] = React.useState("");
+  const [districts, setDistricts] = React.useState<Place[]>([]);
+  const [cities, setCities] = React.useState<Place[]>([]);
+  React.useEffect(() => {
+    setDistricts([]);
+    if (province) void loadChildren(province).then(setDistricts);
+  }, [province]);
+  React.useEffect(() => {
+    setCities([]);
+    if (district) void loadChildren(district).then(setCities);
+  }, [district]);
+
+  const submit = () => {
+    const locationId = city || district || undefined;
+    const salary = form.salary.trim() === "" ? null : Math.round(Number(form.salary) * 100);
+    return save(
+      () =>
+        patchProfile({
+          fullName: form.fullName.trim(),
+          headline: form.headline.trim() || null,
+          summary: form.summary.trim() || null,
+          dateOfBirth: form.dateOfBirth || null,
+          availability: form.availability || null,
+          expectedSalary: salary,
+          salaryCurrency: salary === null ? null : "LKR",
+          openToWork: form.openToWork,
+          ...(locationId ? { locationId } : {}),
+        }),
+      "Profile saved. Future applications use these details; past ones stay unchanged.",
+    );
+  };
+
+  return (
+    <Card>
+      <CardHeader className="flex-row items-center justify-between">
+        <CardTitle>Details</CardTitle>
+        <Button size="sm" onClick={submit}>
+          <Save className="h-3.5 w-3.5" /> Save changes
+        </Button>
+      </CardHeader>
+      <CardContent className="grid gap-3 sm:grid-cols-2">
+        <Field label="Full name" required>
+          <Input value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} />
+        </Field>
+        <Field label="Date of birth" optional hint="Only you can see it.">
+          <Input type="date" value={form.dateOfBirth} onChange={(e) => setForm({ ...form, dateOfBirth: e.target.value })} />
+        </Field>
+        <Field label="Headline" className="sm:col-span-2" hint="Appears at the top of your profile and applications.">
+          <Input value={form.headline} maxLength={160} onChange={(e) => setForm({ ...form, headline: e.target.value })} />
+        </Field>
+        <Field label="Summary" optional className="sm:col-span-2">
+          <Textarea value={form.summary} rows={4} maxLength={2000} onChange={(e) => setForm({ ...form, summary: e.target.value })} />
+        </Field>
+        <div className="space-y-2 sm:col-span-2">
+          <p className="text-xs font-medium">
+            Location {profile.location && <span className="font-normal text-muted-foreground">· now: {profile.location.name}</span>}
+          </p>
+          <div className="grid gap-2 sm:grid-cols-3">
+            <Select
+              value={province}
+              onChange={(e) => {
+                setProvince(e.target.value);
+                setDistrict("");
+                setCity("");
+              }}
+              aria-label="Province"
+            >
+              <option value="">Province</option>
+              {(reference?.provinces ?? []).map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </Select>
+            <Select
+              value={district}
+              onChange={(e) => {
+                setDistrict(e.target.value);
+                setCity("");
+              }}
+              aria-label="District"
+              disabled={!province}
+            >
+              <option value="">District</option>
+              {districts.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name}
+                </option>
+              ))}
+            </Select>
+            <Select value={city} onChange={(e) => setCity(e.target.value)} aria-label="City" disabled={!district}>
+              <option value="">City</option>
+              {cities.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </Select>
+          </div>
+        </div>
+        <Field label="When can you start?">
+          <Select value={form.availability} onChange={(e) => setForm({ ...form, availability: e.target.value })}>
+            <option value="">Not set</option>
+            {AVAILABILITY.map(([v, l]) => (
+              <option key={v} value={v}>
+                {l}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Expected monthly salary (LKR)" optional hint="Used only for matching context, never shown publicly.">
+          <Input type="number" min={0} value={form.salary} onChange={(e) => setForm({ ...form, salary: e.target.value })} />
+        </Field>
+        <div className="sm:col-span-2">
+          <Toggle
+            checked={form.openToWork}
+            onChange={(v) => setForm({ ...form, openToWork: v })}
+            label="Open to work"
+            description="Turning it on confirms your availability today."
+          />
+          {profile.availabilityConfirmedAt && (
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              Availability last confirmed {new Date(profile.availabilityConfirmedAt).toLocaleDateString()}.
+            </p>
+          )}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+// ---------- skills ----------
+function SkillsCard({ profile, save }: { profile: Profile; save: Save }) {
+  const [q, setQ] = React.useState("");
+  const [found, setFound] = React.useState<Ref[]>([]);
+  React.useEffect(() => {
+    if (q.trim().length < 2) {
+      setFound([]);
+      return;
+    }
+    const t = setTimeout(() => searchSkills(q.trim()).then(setFound, () => setFound([])), 250);
+    return () => clearTimeout(t);
+  }, [q]);
+
+  const current = profile.skills.map((s) => ({ skillId: s.skillId, years: s.years }));
+  return (
+    <Card>
+      <CardHeader className="flex-row items-center justify-between">
+        <CardTitle>Skills</CardTitle>
+        <Badge tone="muted">{profile.skills.length} listed</Badge>
+      </CardHeader>
+      <CardContent className="space-y-2">
+        <div className="flex flex-wrap gap-1.5">
+          {profile.skills.map((s) => (
+            <span key={s.skillId} className="inline-flex items-center gap-1 rounded-full border border-primary/20 bg-primary-soft px-2 py-1 text-xs text-primary">
+              {s.name}
+              <button aria-label={`Remove ${s.name}`} onClick={() => save(() => setSkills(current.filter((x) => x.skillId !== s.skillId)), "Skill removed.")}>
+                <X className="h-2.5 w-2.5" />
+              </button>
+            </span>
+          ))}
+        </div>
+        <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search a skill to add, for example Java" />
+        {found.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {found
+              .filter((f) => !profile.skills.some((s) => s.skillId === f.id))
+              .map((f) => (
+                <button
+                  key={f.id}
+                  className="inline-flex items-center gap-1 rounded-full border border-border px-2 py-1 text-xs hover:bg-muted"
+                  onClick={async () => {
+                    if (await save(() => setSkills([...current, { skillId: f.id }]), `${f.name} added.`)) {
+                      setQ("");
+                      setFound([]);
+                    }
+                  }}
+                >
+                  <Plus className="h-2.5 w-2.5" /> {f.name}
+                </button>
+              ))}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+// ---------- experience ----------
+interface ExpForm {
+  jobTitle: string;
+  companyName: string;
+  startDate: string;
+  endDate: string;
+  isCurrent: boolean;
+  description: string;
+}
+const emptyExp: ExpForm = { jobTitle: "", companyName: "", startDate: "", endDate: "", isCurrent: false, description: "" };
+
+function ExperienceCard({ profile, save }: { profile: Profile; save: Save }) {
+  const [editing, setEditing] = React.useState<string | null>(null); // an item id, or "new"
+  const [form, setForm] = React.useState<ExpForm>(emptyExp);
+
+  const open = (e?: Experience) => {
+    setEditing(e ? e.id : "new");
+    setForm(
+      e
+        ? { jobTitle: e.jobTitle, companyName: e.companyName, startDate: e.startDate ?? "", endDate: e.endDate ?? "", isCurrent: e.isCurrent, description: e.description ?? "" }
+        : emptyExp,
+    );
+  };
+  const submit = async () => {
+    const body = {
+      jobTitle: form.jobTitle.trim(),
+      companyName: form.companyName.trim(),
+      startDate: form.startDate,
+      isCurrent: form.isCurrent,
+      endDate: form.isCurrent ? null : form.endDate || null,
+      description: form.description.trim() || null,
+    };
+    const id = editing as string;
+    const ok = await save(() => (id === "new" ? addItem("experiences", body) : editItem("experiences", id, body)), "Experience saved.");
+    if (ok) setEditing(null);
+  };
+
+  return (
+    <Card>
+      <CardHeader className="flex-row items-center justify-between">
+        <CardTitle>Work experience</CardTitle>
+        <Button variant="outline" size="sm" onClick={() => open()}>
+          <Plus className="h-3 w-3" /> Add role
+        </Button>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {editing && (
+          <div className="grid gap-2 rounded-md border border-primary/30 p-3 sm:grid-cols-2">
+            <Field label="Job title" required>
+              <Input value={form.jobTitle} onChange={(e) => setForm({ ...form, jobTitle: e.target.value })} />
+            </Field>
+            <Field label="Company" required>
+              <Input value={form.companyName} onChange={(e) => setForm({ ...form, companyName: e.target.value })} />
+            </Field>
+            <Field label="Start date" required>
+              <Input type="date" value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value })} />
+            </Field>
+            <Field label="End date">
+              <Input type="date" value={form.endDate} disabled={form.isCurrent} onChange={(e) => setForm({ ...form, endDate: e.target.value })} />
+            </Field>
+            <div className="sm:col-span-2">
+              <Toggle checked={form.isCurrent} onChange={(v) => setForm({ ...form, isCurrent: v })} label="I work here now" />
+            </div>
+            <Field label="Description" optional className="sm:col-span-2">
+              <Textarea rows={2} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+            </Field>
+            <div className="flex gap-2 sm:col-span-2">
+              <Button size="sm" disabled={!form.jobTitle.trim() || !form.companyName.trim() || !form.startDate} onClick={submit}>
+                Save role
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => setEditing(null)}>
+                Cancel
+              </Button>
+            </div>
+          </div>
+        )}
+        {profile.experiences.map((e) => (
+          <div key={e.id} className="flex items-start justify-between gap-2 rounded-md border border-border p-3">
+            <div className="min-w-0">
+              <p className="text-xs font-semibold">{e.jobTitle}</p>
+              <p className="text-xs text-muted-foreground">
+                {e.companyName} · {e.startDate} — {e.isCurrent ? "Present" : (e.endDate ?? "")}
+              </p>
+              {e.description && <p className="mt-1 text-xs text-muted-foreground">{e.description}</p>}
+            </div>
+            <div className="flex shrink-0 gap-1">
+              <Button variant="ghost" size="icon" aria-label="Edit role" onClick={() => open(e)}>
+                <Pencil className="h-3 w-3" />
+              </Button>
+              <Button variant="ghost" size="icon" aria-label="Remove role" onClick={() => save(() => removeItem("experiences", e.id), "Role removed.")}>
+                <Trash2 className="h-3 w-3 text-destructive" />
+              </Button>
+            </div>
+          </div>
+        ))}
+        {profile.experiences.length === 0 && !editing && <p className="text-xs text-muted-foreground">No experience added yet.</p>}
+      </CardContent>
+    </Card>
+  );
+}
+
+// ---------- education ----------
+interface EduForm {
+  educationLevelId: string;
+  institution: string;
+  fieldOfStudy: string;
+  startYear: string;
+  endYear: string;
+}
+const emptyEdu: EduForm = { educationLevelId: "", institution: "", fieldOfStudy: "", startYear: "", endYear: "" };
+
+function EducationCard({ profile, save }: { profile: Profile; save: Save }) {
+  const levels = useLoad(listEducationLevels, []).data ?? [];
+  const [editing, setEditing] = React.useState<string | null>(null);
+  const [form, setForm] = React.useState<EduForm>(emptyEdu);
+
+  const open = (e?: Education) => {
+    setEditing(e ? e.id : "new");
+    setForm(
+      e
+        ? { educationLevelId: e.educationLevel?.id ?? "", institution: e.institution, fieldOfStudy: e.fieldOfStudy ?? "", startYear: e.startYear?.toString() ?? "", endYear: e.endYear?.toString() ?? "" }
+        : emptyEdu,
+    );
+  };
+  const submit = async () => {
+    const body = {
+      educationLevelId: form.educationLevelId,
+      institution: form.institution.trim(),
+      fieldOfStudy: form.fieldOfStudy.trim() || null,
+      startYear: form.startYear ? Number(form.startYear) : null,
+      endYear: form.endYear ? Number(form.endYear) : null,
+    };
+    const id = editing as string;
+    const ok = await save(() => (id === "new" ? addItem("educations", body) : editItem("educations", id, body)), "Education saved.");
+    if (ok) setEditing(null);
+  };
+
+  return (
+    <Card>
+      <CardHeader className="flex-row items-center justify-between">
+        <CardTitle>Education</CardTitle>
+        <Button variant="outline" size="sm" onClick={() => open()}>
+          <Plus className="h-3 w-3" /> Add qualification
+        </Button>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {editing && (
+          <div className="grid gap-2 rounded-md border border-primary/30 p-3 sm:grid-cols-2">
+            <Field label="Level" required>
+              <Select value={form.educationLevelId} onChange={(e) => setForm({ ...form, educationLevelId: e.target.value })}>
+                <option value="">Choose a level</option>
+                {levels.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Institution" required>
+              <Input value={form.institution} onChange={(e) => setForm({ ...form, institution: e.target.value })} />
+            </Field>
+            <Field label="Field of study" optional>
+              <Input value={form.fieldOfStudy} onChange={(e) => setForm({ ...form, fieldOfStudy: e.target.value })} />
+            </Field>
+            <div className="grid grid-cols-2 gap-2">
+              <Field label="From (year)" optional>
+                <Input type="number" value={form.startYear} onChange={(e) => setForm({ ...form, startYear: e.target.value })} />
+              </Field>
+              <Field label="To (year)" optional>
+                <Input type="number" value={form.endYear} onChange={(e) => setForm({ ...form, endYear: e.target.value })} />
+              </Field>
+            </div>
+            <div className="flex gap-2 sm:col-span-2">
+              <Button size="sm" disabled={!form.educationLevelId || !form.institution.trim()} onClick={submit}>
+                Save
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => setEditing(null)}>
+                Cancel
+              </Button>
+            </div>
+          </div>
+        )}
+        {profile.educations.map((e) => (
+          <div key={e.id} className="flex items-start justify-between gap-2 rounded-md border border-border p-3">
+            <div className="min-w-0">
+              <p className="text-xs font-semibold">{[e.educationLevel?.name, e.fieldOfStudy].filter(Boolean).join(" · ")}</p>
+              <p className="text-xs text-muted-foreground">
+                {e.institution}
+                {e.startYear || e.endYear ? ` · ${e.startYear ?? ""}–${e.endYear ?? ""}` : ""}
+              </p>
+            </div>
+            <div className="flex shrink-0 gap-1">
+              <Button variant="ghost" size="icon" aria-label="Edit qualification" onClick={() => open(e)}>
+                <Pencil className="h-3 w-3" />
+              </Button>
+              <Button variant="ghost" size="icon" aria-label="Remove qualification" onClick={() => save(() => removeItem("educations", e.id), "Qualification removed.")}>
+                <Trash2 className="h-3 w-3 text-destructive" />
+              </Button>
+            </div>
+          </div>
+        ))}
+        {profile.educations.length === 0 && !editing && <p className="text-xs text-muted-foreground">No qualifications added yet.</p>}
+      </CardContent>
+    </Card>
+  );
+}
+
+// ---------- job preferences ----------
+function PreferencesCard({ profile, save }: { profile: Profile; save: Save }) {
+  const reference = useLoad(loadReference, []).data;
+  const p = profile.preferences;
+  const [functions, setFunctions] = React.useState<string[]>(p?.jobFunctionIds ?? []);
+  const [types, setTypes] = React.useState<string[]>(p?.employmentTypes ?? []);
+  const [places, setPlaces] = React.useState<string[]>(p?.workplaceTypes ?? []);
+  const [relocate, setRelocate] = React.useState(p?.willingToRelocate ?? false);
+  const flip = (list: string[], set: (v: string[]) => void, v: string) => set(list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
+
+  return (
+    <Card>
+      <CardHeader className="flex-row items-center justify-between">
+        <CardTitle>Job preferences</CardTitle>
+        <Button
+          size="sm"
+          onClick={() =>
+            save(
+              // the set is replaced as a whole, so the places already saved are sent back unchanged
+              () => setPreferences({ jobFunctionIds: functions, locationIds: p?.locationIds ?? [], employmentTypes: types, workplaceTypes: places, willingToRelocate: relocate }),
+              "Preferences saved.",
+            )
+          }
+        >
+          <Save className="h-3.5 w-3.5" /> Save preferences
+        </Button>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <Chips title="Roles you want (up to 20)" options={(reference?.jobFunctions ?? []).map((f): [string, string] => [f.id, f.name])} value={functions} onFlip={(v) => flip(functions, setFunctions, v)} />
+        <Chips title="Job type" options={EMPLOYMENT} value={types} onFlip={(v) => flip(types, setTypes, v)} />
+        <Chips title="Where you work" options={WORKPLACE} value={places} onFlip={(v) => flip(places, setPlaces, v)} />
+        <Toggle checked={relocate} onChange={setRelocate} label="Willing to relocate" />
+      </CardContent>
+    </Card>
+  );
+}
+
+function Chips({ title, options, value, onFlip }: { title: string; options: [string, string][]; value: string[]; onFlip: (v: string) => void }) {
+  return (
+    <div>
+      <p className="mb-1.5 text-xs font-medium">{title}</p>
+      <div className="flex flex-wrap gap-1.5">
+        {options.map(([v, l]) => (
+          <button
+            key={v}
+            type="button"
+            aria-pressed={value.includes(v)}
+            onClick={() => onFlip(v)}
+            className={`rounded-full border px-2.5 py-1 text-xs ${value.includes(v) ? "border-primary bg-primary-soft text-primary" : "border-border text-muted-foreground hover:bg-muted"}`}
+          >
+            {l}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

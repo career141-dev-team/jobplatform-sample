@@ -3,7 +3,6 @@
 import * as React from "react";
 import Link from "next/link";
 import { LogIn, UserRound } from "lucide-react";
-import { usePlatformStore } from "@/store/usePlatformStore";
 import { areaOf, useAuthStore } from "@/store/useAuthStore";
 import { NotAllowed } from "@/components/shared/NotAllowed";
 import { Card, EmptyState, LinkButton, buttonClass } from "@/components/shared/ui";
@@ -18,14 +17,13 @@ import { CandidateCompanies } from "@/components/candidate/CandidateCompanies";
 import { JobDetailPage } from "@/components/shared/JobDetailPage";
 
 export function CandidateApp({ slug }: { slug: string[] }) {
-  const store = usePlatformStore();
   const user = useAuthStore((s) => s.user);
   const refused = useAuthStore((s) => s.refused);
-  const candidate = store.candidates.find((c) => c.id === store.session.candidateId);
 
+  // Who is signed in comes from GET /auth/me.
   if (user && areaOf(user) !== "candidate") return <NotAllowed />;
 
-  if (!candidate) {
+  if (!user) {
     return (
       <div className="px-4 py-12">
         <Card className="mx-auto max-w-lg p-6 text-center">
@@ -57,22 +55,22 @@ export function CandidateApp({ slug }: { slug: string[] }) {
   const [view, id] = slug;
   switch (view) {
     case undefined:
-      return <CandidateOverview candidate={candidate} />;
+      return <CandidateOverview />;
     case "jobs":
       if (id) return <JobDetailPage jobId={id} mode="candidate" />;
       return <CandidateJobsPage />;
     case "saved":
-      return <CandidateSaved candidate={candidate} />;
+      return <CandidateSaved />;
     case "applications":
-      return <CandidateApplications candidate={candidate} applicationId={id} />;
+      return <CandidateApplications applicationId={id} />;
     case "messages":
-      return <CandidateMessages candidate={candidate} />;
+      return <CandidateMessages />;
     case "profile":
-      return <CandidateProfile candidate={candidate} />;
+      return <CandidateProfile />;
     case "alerts":
-      return <CandidateAlerts candidate={candidate} />;
+      return <CandidateAlerts />;
     case "companies":
-      return <CandidateCompanies candidate={candidate} />;
+      return <CandidateCompanies />;
     default:
       return (
         <div className="px-4 py-16">

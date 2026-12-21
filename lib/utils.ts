@@ -1,6 +1,6 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
-import type { CountryCode, Job, PipelineStage } from "@/types";
+import type { CountryCode, Job } from "@/types";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -86,22 +86,6 @@ export function daysFromNow(days: number) {
 export function daysUntil(iso: string) {
   const diff = new Date(iso).getTime() - Date.now();
   return Math.ceil(diff / 86400000);
-}
-
-export function stageColor(stage: PipelineStage) {
-  const map: Record<PipelineStage, string> = {
-    "Application Received": "info",
-    Screening: "info",
-    Shortlisted: "warning",
-    Interview: "warning",
-    Decision: "warning",
-    Offer: "success",
-    Hired: "success",
-    Rejected: "destructive",
-    Withdrawn: "muted",
-    "On Hold": "muted",
-  };
-  return map[stage];
 }
 
 export function slugify(value: string) {

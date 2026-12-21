@@ -2,29 +2,27 @@
 
 import Link from "next/link";
 import { ShieldCheck, LogIn } from "lucide-react";
-import { usePlatformStore } from "@/store/usePlatformStore";
 import { areaOf, useAuthStore } from "@/store/useAuthStore";
+import { adminCan, staffTwoStep } from "@/lib/admin";
+import { useLoad } from "@/lib/public";
 import { NotAllowed } from "@/components/shared/NotAllowed";
-import { Card, EmptyState, LinkButton, buttonClass } from "@/components/shared/ui";
+import { Alert, Card, EmptyState, LinkButton, buttonClass } from "@/components/shared/ui";
 import { AdminOverview } from "@/components/admin/AdminOverview";
-import { AdminVerification } from "@/components/admin/AdminVerification";
 import { AdminJobs } from "@/components/admin/AdminJobs";
 import { AdminCandidates } from "@/components/admin/AdminCandidates";
-import { AdminPayments } from "@/components/admin/AdminPayments";
-import { AdminPackages } from "@/components/admin/AdminPackages";
-import { AdminContent } from "@/components/admin/AdminContent";
 import { AdminSupport } from "@/components/admin/AdminSupport";
-import { AdminMatchingQuality } from "@/components/admin/AdminMatchingQuality";
-import { AdminAccess } from "@/components/admin/AdminAccess";
-import { AdminAudit } from "@/components/admin/AdminAudit";
 
+/** Staff area. The sign-in comes from GET /auth/me; the staff two-step is read from GET /auth/2fa, never assumed. */
 export function AdminApp({ slug }: { slug: string[] }) {
-  const store = usePlatformStore();
   const user = useAuthStore((s) => s.user);
+  const ready = useAuthStore((s) => s.ready);
+  const staff = !!user && areaOf(user) === "admin";
+  const twoStep = useLoad(() => (staff ? staffTwoStep() : Promise.resolve(null)), [staff]);
 
-  if (user && areaOf(user) !== "admin") return <NotAllowed />;
+  if (!ready) return <p className="px-4 py-12 text-center text-xs text-muted-foreground">Loading…</p>;
+  if (user && !staff) return <NotAllowed />;
 
-  if (store.session.role !== "admin" || !store.session.adminTwoFactorPassed) {
+  if (!user) {
     return (
       <div className="px-4 py-12">
         <Card className="mx-auto max-w-lg p-6 text-center">
@@ -33,8 +31,7 @@ export function AdminApp({ slug }: { slug: string[] }) {
           </div>
           <h1 className="text-base font-semibold">Staff sign-in with two-step verification</h1>
           <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-            Admin accounts are created by an authorised administrator. Access is role-based and a second verification step is
-            required.
+            Admin accounts are created by an authorised administrator. Access is role-based and a second verification step is required.
           </p>
           <div className="mt-4 flex flex-col justify-center gap-2 sm:flex-row">
             <Link href="/auth?intent=admin" className={buttonClass("primary", "md")}>
@@ -46,37 +43,48 @@ export function AdminApp({ slug }: { slug: string[] }) {
     );
   }
 
+  if (twoStep.loading) return <p className="px-4 py-12 text-center text-xs text-muted-foreground">Checking two-step sign-in…</p>;
+  if (twoStep.error) return <div className="px-4 py-12"><Alert tone="destructive">{twoStep.error}</Alert></div>;
+  if (twoStep.data && !twoStep.data.totp) {
+    return (
+      <div className="px-4 py-12">
+        <Card className="mx-auto max-w-lg p-6 text-center">
+          <h1 className="text-base font-semibold">Two-step verification is not set up</h1>
+          <p className="mt-1 text-xs text-muted-foreground">Staff must have an authenticator app on their account. Ask a super admin to reset it, then sign in again.</p>
+        </Card>
+      </div>
+    );
+  }
+
   const [view] = slug;
+  if ((view === "jobs" || view === "candidates" || view === "support") && !adminCan(user.roles, view)) {
+    return (
+      <div className="px-4 py-16">
+        <EmptyState
+          icon={ShieldCheck}
+          title="Your role cannot open this screen"
+          description="Held jobs and duplicate CVs are for moderation staff, support tickets for support staff."
+          action={<LinkButton href="/admin">Back to overview</LinkButton>}
+        />
+      </div>
+    );
+  }
   switch (view) {
     case undefined:
       return <AdminOverview />;
-    case "verification":
-      return <AdminVerification />;
     case "jobs":
       return <AdminJobs />;
     case "candidates":
       return <AdminCandidates />;
-    case "payments":
-      return <AdminPayments />;
-    case "packages":
-      return <AdminPackages />;
-    case "content":
-      return <AdminContent />;
     case "support":
       return <AdminSupport />;
-    case "matching":
-      return <AdminMatchingQuality />;
-    case "access":
-      return <AdminAccess />;
-    case "audit":
-      return <AdminAudit />;
     default:
       return (
         <div className="px-4 py-16">
           <EmptyState
             icon={ShieldCheck}
-            title="Screen not found"
-            description="Use the admin navigation to continue."
+            title="Not connected on the demo yet"
+            description="This staff screen is not built yet. Held jobs, duplicate CVs and support tickets are."
             action={<LinkButton href="/admin">Back to overview</LinkButton>}
           />
         </div>

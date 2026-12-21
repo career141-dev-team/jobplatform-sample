@@ -1,288 +1,161 @@
 "use client";
 
-import Link from "next/link";
 import * as React from "react";
-import { AlertTriangle, Check, FileWarning, History, Search, UserRound, Users } from "lucide-react";
-import { usePlatformStore } from "@/store/usePlatformStore";
-import type { Candidate } from "@/types";
-import { formatDate, formatDateTime } from "@/lib/utils";
-import {
-  Alert,
-  Badge,
-  Button,
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-  EmptyState,
-  Field,
-  Input,
-  LinkButton,
-  Modal,
-  Select,
-  Tabs,
-  useToast,
-} from "@/components/shared/ui";
+import { Users } from "lucide-react";
+import { CvConflict, listCvConflicts, resolveCvConflict, scanCvConflicts } from "@/lib/admin";
+import { errorText } from "@/lib/candidate";
+import { useLoad } from "@/lib/public";
+import { formatDate } from "@/lib/utils";
+import { Alert, Badge, Button, Card, EmptyState, Field, Modal, Tabs, Textarea, useToast } from "@/components/shared/ui";
 
+const KIND = (k: string) => k.toLowerCase().replace(/_/g, " ");
+
+/** Duplicate CVs: pairs of accounts that may be one person. Moderation decides, with a reason. */
 export function AdminCandidates() {
-  const store = usePlatformStore();
   const { toast } = useToast();
-  const [tab, setTab] = React.useState("profiles");
-  const [search, setSearch] = React.useState("");
-  const [detailId, setDetailId] = React.useState<string | null>(null);
-  const detail = store.candidates.find((c) => c.id === detailId);
+  const [status, setStatus] = React.useState("OPEN");
+  const [version, setVersion] = React.useState(0);
+  const [open, setOpen] = React.useState<CvConflict | null>(null);
+  const [scanning, setScanning] = React.useState(false);
+  const list = useLoad(() => listCvConflicts(status), [status, version]);
 
-  const candidates = store.candidates.filter((c) => {
-    if (!search) return true;
-    return `${c.name} ${c.email} ${c.headline} ${c.skills.join(" ")}`.toLowerCase().includes(search.toLowerCase());
-  });
-  const openConflicts = store.cvConflicts.filter((c) => c.status === "Open");
+  const scan = async () => {
+    setScanning(true);
+    try {
+      const r = await scanCvConflicts();
+      toast(`Scan finished: ${r.created} new pair${r.created === 1 ? "" : "s"} found.`);
+      setVersion((v) => v + 1);
+    } catch (e) {
+      toast(errorText(e), "error");
+    } finally {
+      setScanning(false);
+    }
+  };
 
   return (
     <div className="px-4 py-6 sm:px-6 lg:px-8">
-      <div className="mb-3">
-        <h1 className="text-[26px] font-semibold leading-tight tracking-[-0.02em]">Candidates & data quality</h1>
-        <p className="text-xs text-muted-foreground">
-          Resolve CV identity conflicts with change history, review visibility and handle account requests. Support cannot browse all
-          CVs by default.
-        </p>
+      <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h1 className="text-[26px] font-semibold leading-tight tracking-[-0.02em]">Duplicate CVs</h1>
+          <p className="text-xs text-muted-foreground">Two accounts with the same CV file or the same CV text. Email addresses are masked. Accounts are not merged here.</p>
+        </div>
+        <Button variant="outline" onClick={scan} disabled={scanning}>
+          {scanning ? "Scanning…" : "Scan for duplicates now"}
+        </Button>
       </div>
-
       <Tabs
         tabs={[
-          { id: "profiles", label: "Candidate profiles", count: store.candidates.length },
-          { id: "conflicts", label: "CV identity conflicts", count: openConflicts.length },
-          { id: "requests", label: "Account requests", count: store.tickets.filter((t) => t.category === "Account" && t.status !== "Resolved").length },
+          { id: "OPEN", label: "Open" },
+          { id: "SAME_PERSON", label: "Same person" },
+          { id: "DIFFERENT_PEOPLE", label: "Different people" },
         ]}
-        value={tab}
-        onChange={setTab}
+        value={status}
+        onChange={setStatus}
         className="mb-3"
       />
-
-      {tab === "profiles" && (
+      {list.error && <Alert tone="destructive">{list.error}</Alert>}
+      {list.loading && <p className="text-xs text-muted-foreground">Loading…</p>}
+      {list.data && list.data.items.length === 0 && (
         <Card>
-          <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
-            <CardTitle>Candidates</CardTitle>
-            <div className="relative w-full sm:w-[240px]">
-              <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-              <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Name, email or skill" className="h-8 pl-8 text-xs" />
-            </div>
-          </CardHeader>
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[820px] text-left text-xs">
-              <thead className="border-b border-border bg-muted/40 text-[11px] tracking-wide text-muted-foreground">
-                <tr>
-                  <th className="px-3 py-2 font-medium">Candidate</th>
-                  <th className="px-3 py-2 font-medium">Location</th>
-                  <th className="px-3 py-2 font-medium">Experience</th>
-                  <th className="px-3 py-2 font-medium">Visibility</th>
-                  <th className="px-3 py-2 font-medium">Applications</th>
-                  <th className="px-3 py-2 font-medium">Profile updated</th>
-                  <th className="px-3 py-2 text-right font-medium">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {candidates.map((candidate) => (
-                  <tr key={candidate.id} className="hover:bg-muted/20">
-                    <td className="px-3 py-2">
-                      <p className="font-medium">{candidate.name}</p>
-                      <p className="text-[11px] text-muted-foreground">{candidate.headline}</p>
-                    </td>
-                    <td className="px-3 py-2 text-muted-foreground">{candidate.city}, {candidate.district}</td>
-                    <td className="px-3 py-2">{candidate.yearsExperience} yrs</td>
-                    <td className="px-3 py-2">
-                      <Select
-                        value={candidate.visibility}
-                        onChange={(e) => {
-                          store.setCandidateVisibility(candidate.id, e.target.value as Candidate["visibility"]);
-                          toast(`${candidate.name} is now ${e.target.value.toLowerCase()}.`, "info");
-                        }}
-                        className="h-7 w-[108px] text-[11px]"
-                        aria-label={`Visibility for ${candidate.name}`}
-                      >
-                        <option>Searchable</option>
-                        <option>Private</option>
-                      </Select>
-                    </td>
-                    <td className="px-3 py-2">{store.applications.filter((a) => a.candidateId === candidate.id).length}</td>
-                    <td className="px-3 py-2 text-muted-foreground">{formatDate(candidate.profileUpdatedAt)}</td>
-                    <td className="px-3 py-2 text-right">
-                      <Button size="sm" variant="outline" onClick={() => setDetailId(candidate.id)}>
-                        Review
-                      </Button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {candidates.length === 0 && <EmptyState icon={Users} title="No candidates match" />}
+          <EmptyState icon={Users} title="Nothing here" description={status === "OPEN" ? "No duplicate CVs are waiting. Press Scan to look again." : "No decided pairs yet."} />
         </Card>
       )}
-
-      {tab === "conflicts" && (
-        <div className="space-y-3">
-          <Alert tone="warning" title="Same name, different data">
-            Resolve conflicts by preserving the existing identity, reviewing the proposed change and recording the source. Change
-            history is kept for every decision.
-          </Alert>
-          {store.cvConflicts.map((conflict) => (
-            <Card key={conflict.id}>
-              <CardContent className="space-y-2">
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    <p className="flex items-center gap-1.5 text-xs font-semibold">
-                      <FileWarning className="h-3.5 w-3.5 text-warning" /> {conflict.candidateName} · {conflict.field}
-                    </p>
-                    <p className="text-[11px] text-muted-foreground">
-                      Detected {formatDateTime(conflict.detectedAt)} · source: {conflict.source}
-                    </p>
-                  </div>
-                  <Badge tone={conflict.status === "Open" ? "warning" : "success"}>{conflict.status}</Badge>
-                </div>
-                <div className="grid gap-2 sm:grid-cols-2">
-                  <div className="rounded-md border border-border p-2">
-                    <p className="text-[11px] tracking-wide text-muted-foreground">Existing identity</p>
-                    <p className="mt-0.5 text-xs font-medium">{conflict.existingValue}</p>
-                  </div>
-                  <div className="rounded-md border border-warning/30 bg-warning-soft/30 p-2">
-                    <p className="text-[11px] tracking-wide text-muted-foreground">Proposed change</p>
-                    <p className="mt-0.5 text-xs font-medium">{conflict.proposedValue}</p>
-                  </div>
-                </div>
-                {conflict.status === "Open" ? (
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => {
-                        store.resolveCvConflict(conflict.id, "keep");
-                        toast("Existing identity preserved. Change history recorded.", "success");
-                      }}
-                    >
-                      <Check className="h-3 w-3" /> Keep existing
-                    </Button>
-                    <Button
-                      size="sm"
-                      onClick={() => {
-                        store.resolveCvConflict(conflict.id, "accept");
-                        toast("Proposed value accepted and source recorded.", "success");
-                      }}
-                    >
-                      Accept proposed
-                    </Button>
-                  </div>
-                ) : (
-                  <div className="flex items-center gap-1 text-[11px] text-success">
-                    <Check className="h-3 w-3" /> Resolved — history retained
-                  </div>
-                )}
-                <details className="text-[11px] text-muted-foreground">
-                  <summary className="flex cursor-pointer items-center gap-1 font-medium">
-                    <History className="h-3 w-3" /> Change history ({conflict.history.length})
-                  </summary>
-                  <ul className="mt-1 space-y-1 pl-4">
-                    {conflict.history.map((h, i) => (
-                      <li key={i} className="list-disc">{h.note} · {formatDateTime(h.at)}</li>
-                    ))}
-                  </ul>
-                </details>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-      )}
-
-      {tab === "requests" && (
-        <div className="space-y-2">
-          {store.tickets.filter((t) => t.category === "Account").map((ticket) => (
-            <Card key={ticket.id} className="p-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <p className="text-xs font-semibold">{ticket.subject}</p>
-                  <p className="text-[11px] text-muted-foreground">{ticket.requester} · {formatDate(ticket.createdAt)}</p>
-                </div>
-                <Badge tone={ticket.status === "Resolved" ? "success" : "warning"}>{ticket.status}</Badge>
-              </div>
-              <p className="mt-1 text-xs text-muted-foreground">{ticket.messages[0]?.body}</p>
-              {ticket.resolution && <p className="mt-1 rounded bg-success-soft/40 p-1.5 text-[11px]">Resolution: {ticket.resolution}</p>}
-            </Card>
-          ))}
-          <Alert tone="info" title="Visibility requests">
-            Candidates can switch searchability themselves in Profile. Admin support only intervenes on written request and records the
-            change in the audit log.
-          </Alert>
-          <LinkButton href="/admin/support" variant="outline" size="sm">
-            Open support queue
-          </LinkButton>
-        </div>
-      )}
-
-      <Modal
-        open={Boolean(detail)}
-        onClose={() => setDetailId(null)}
-        title={detail?.name ?? "Candidate"}
-        description={detail?.headline}
-        size="lg"
-        footer={<Button variant="outline" onClick={() => setDetailId(null)}>Close</Button>}
-      >
-        {detail && (
-          <div className="space-y-3 text-xs">
-            <div className="flex flex-wrap gap-1.5">
-              <Badge tone="muted">{detail.visibility}</Badge>
-              <Badge tone="muted">{detail.yearsExperience} years</Badge>
-              <Badge tone="muted">{detail.availability}</Badge>
-              {detail.collectionFlags.map((f) => (
-                <Badge key={f} tone="primary">{f}</Badge>
+      <div className="grid gap-2">
+        {list.data?.items.map((c) => (
+          <Card key={c.id} className="flex flex-wrap items-center justify-between gap-3 p-3">
+            <div className="min-w-0 text-xs">
+              <Badge tone="warning">{KIND(c.kind)}</Badge>
+              {c.users.map((u) => (
+                <p key={u.id} className="mt-1">
+                  <span className="font-semibold">{u.fullName ?? "No name"}</span> · {u.email ?? "no email"} · joined {formatDate(u.createdAt)}
+                </p>
               ))}
-              {detail.extractionPending && <Badge tone="warning">Extraction review pending</Badge>}
+              {c.note && <p className="mt-1 text-muted-foreground">Decision note: {c.note}</p>}
             </div>
-            <p className="leading-relaxed text-muted-foreground">{detail.summary}</p>
-            <div className="grid gap-2 rounded-md border border-border p-3 sm:grid-cols-2">
-              <p><span className="text-muted-foreground">Email:</span> {detail.email}</p>
-              <p><span className="text-muted-foreground">Phone:</span> {detail.phone}</p>
-              <p><span className="text-muted-foreground">Location:</span> {detail.city}, {detail.district}</p>
-              <p><span className="text-muted-foreground">Updated:</span> {formatDate(detail.profileUpdatedAt)}</p>
-            </div>
-            <div>
-              <p className="mb-1 font-semibold">Applications ({store.applications.filter((a) => a.candidateId === detail.id).length})</p>
-              {store.applications.filter((a) => a.candidateId === detail.id).map((app) => {
-                const job = store.jobs.find((j) => j.id === app.jobId);
-                return (
-                  <Link key={app.id} href={`/jobs/${app.jobId}`} className="block border-b border-border/60 py-1 hover:text-primary">
-                    {job?.title} · {app.stage} · submitted {formatDate(app.submittedAt)}
-                  </Link>
-                );
-              })}
-            </div>
-            <div className="flex flex-wrap gap-1">
-              {detail.skills.map((s) => <Badge key={s} tone="muted">{s}</Badge>)}
-            </div>
-            <div className="flex gap-2">
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  store.setCandidateVisibility(detail.id, detail.visibility === "Searchable" ? "Private" : "Searchable");
-                  toast(`Visibility changed to ${detail.visibility === "Searchable" ? "Private" : "Searchable"}.`, "info");
-                }}
-              >
-                Toggle visibility
+            {c.status === "OPEN" ? (
+              <Button size="sm" onClick={() => setOpen(c)}>
+                Decide
               </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => {
-                  store.logAdminAction("Candidate account reviewed", detail.name, "Profile reviewed; no data conflict outstanding.");
-                  toast("Review recorded in the audit log.", "info");
-                }}
-              >
-                Record review
-              </Button>
-            </div>
-          </div>
-        )}
-      </Modal>
+            ) : (
+              <Badge tone="muted">{KIND(c.status)}</Badge>
+            )}
+          </Card>
+        ))}
+      </div>
+      {open && (
+        <Resolve
+          conflict={open}
+          onClose={() => setOpen(null)}
+          onDone={() => {
+            toast("Decision saved.");
+            setOpen(null);
+            setVersion((v) => v + 1);
+          }}
+        />
+      )}
     </div>
+  );
+}
+
+function Resolve({ conflict, onClose, onDone }: { conflict: CvConflict; onClose: () => void; onDone: () => void }) {
+  const [decision, setDecision] = React.useState<"SAME_PERSON" | "DIFFERENT_PEOPLE">("DIFFERENT_PEOPLE");
+  const [reason, setReason] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState("");
+  const save = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      await resolveCvConflict(conflict.id, decision, reason.trim());
+      onDone();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Are these the same person?"
+      description="You decide once. Say why: it is kept in the audit log."
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button onClick={save} disabled={busy || reason.trim().length < 5}>
+            {busy ? "Saving…" : "Save decision"}
+          </Button>
+        </>
+      }
+    >
+      {conflict.users.map((u) => (
+        <p key={u.id} className="text-xs">
+          <span className="font-semibold">{u.fullName ?? "No name"}</span> · {u.email ?? "no email"}
+        </p>
+      ))}
+      <div className="mt-3 grid gap-2 sm:grid-cols-2">
+        {(["DIFFERENT_PEOPLE", "SAME_PERSON"] as const).map((d) => (
+          <button
+            key={d}
+            type="button"
+            onClick={() => setDecision(d)}
+            className={`rounded-md border p-2 text-left text-xs font-semibold ${decision === d ? "border-primary bg-primary-soft/40" : "border-border"}`}
+          >
+            {d === "SAME_PERSON" ? "Same person" : "Different people"}
+          </button>
+        ))}
+      </div>
+      <Field label="Reason" hint="At least 5 characters." className="mt-3">
+        <Textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} maxLength={500} />
+      </Field>
+      {error && (
+        <div className="mt-2">
+          <Alert tone="destructive">{error}</Alert>
+        </div>
+      )}
+    </Modal>
   );
 }

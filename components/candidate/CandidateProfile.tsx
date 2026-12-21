@@ -3,6 +3,7 @@
 // The candidate's profile on the real backend (DEMO-06): read with GET /me/profile, save with PATCH and the item endpoints.
 import * as React from "react";
 import { Eye, Pencil, Plus, Save, Trash2, X } from "lucide-react";
+import { useAuthStore } from "@/store/useAuthStore";
 import { DeviceSessions } from "@/components/shared/DeviceSessions";
 import { CvCard, PhoneCard, PrivacyCard } from "@/components/candidate/CandidateSettings";
 import { loadChildren, loadReference, useLoad, type Place } from "@/lib/public";
@@ -181,6 +182,17 @@ function DetailsCard({ profile, save }: { profile: Profile; save: Save }) {
     salary: profile.expectedSalary ? String(profile.expectedSalary.amount / 100) : "",
     openToWork: profile.openToWork,
   });
+  // One click: the name from the sign-in provider goes into the form. It is saved only when you press Save changes.
+  const me = useAuthStore((s) => s.user);
+  const [photo, setPhoto] = React.useState("");
+  const [filled, setFilled] = React.useState(false);
+  const provider = me?.photoUrl?.includes("licdn.com") ? "LinkedIn" : me?.photoUrl?.includes("googleusercontent.com") ? "Google" : "";
+  const useProvider = () => {
+    if (!me) return;
+    if (me.fullName) setForm((f) => ({ ...f, fullName: me.fullName ?? f.fullName }));
+    if (me.photoUrl) setPhoto(me.photoUrl);
+    setFilled(true);
+  };
   const [province, setProvince] = React.useState("");
   const [district, setDistrict] = React.useState("");
   const [city, setCity] = React.useState("");
@@ -219,11 +231,28 @@ function DetailsCard({ profile, save }: { profile: Profile; save: Save }) {
     <Card>
       <CardHeader className="flex-row items-center justify-between">
         <CardTitle>Details</CardTitle>
-        <Button size="sm" onClick={submit}>
-          <Save className="h-3.5 w-3.5" /> Save changes
-        </Button>
+        <div className="flex gap-2">
+          {provider && (
+            <Button size="sm" variant="outline" onClick={useProvider}>
+              Use my {provider}
+            </Button>
+          )}
+          <Button size="sm" onClick={submit}>
+            <Save className="h-3.5 w-3.5" /> Save changes
+          </Button>
+        </div>
       </CardHeader>
       <CardContent className="grid gap-3 sm:grid-cols-2">
+        {filled && !photo && <p className="text-[11px] text-muted-foreground sm:col-span-2">Name taken from {provider}. The photo link has expired, so it is not shown. Check the name, then press Save changes.</p>}
+        {photo && (
+          <div className="flex items-center gap-3 sm:col-span-2">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={photo} alt="" referrerPolicy="no-referrer" onError={() => setPhoto("")} className="h-12 w-12 rounded-full border border-border object-cover" />
+            <p className="text-[11px] text-muted-foreground">
+              Your {provider} photo and name. Your email is {me?.email}. Check the name, then press Save changes. The photo is shown here only; Career141 does not store or use it.
+            </p>
+          </div>
+        )}
         <Field label="Full name" required>
           <Input value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} />
         </Field>

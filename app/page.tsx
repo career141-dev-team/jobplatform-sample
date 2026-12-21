@@ -295,24 +295,6 @@ export default function HomePage() {
                 })}
               </div>
             </div>
-
-            <Card className="bg-muted/30">
-              <CardContent className="text-[11px] leading-relaxed text-muted-foreground">
-                <p className="mb-1 flex items-center gap-1.5 font-semibold text-foreground">
-                  <Building2 className="h-3.5 w-3.5" /> Phase 2 preview
-                </p>
-                Pipeline stages, interviews, offers and time-to-hire metrics unlock in the employer workspace.
-                <button
-                  onClick={() => {
-                    store.setPhase(2);
-                    window.location.href = "/employer/applications";
-                  }}
-                  className="mt-2 inline-flex items-center gap-1 text-[11px] font-medium text-foreground underline decoration-border underline-offset-2 hover:decoration-foreground"
-                >
-                  Open ATS preview <ArrowRight className="h-3 w-3" />
-                </button>
-              </CardContent>
-            </Card>
           </aside>
         </div>
       </div>

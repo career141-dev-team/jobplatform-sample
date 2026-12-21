@@ -2,7 +2,6 @@
 
 import { create } from "zustand";
 import { api, ApiError, apiUrl, clearToken, getRealm, refreshToken, setPendingRealm, setRealm, takePendingRealm } from "@/lib/api";
-import { usePlatformStore } from "@/store/usePlatformStore";
 
 /** GET /auth/me */
 export interface AuthUser {
@@ -14,25 +13,15 @@ export interface AuthUser {
   realm: "main" | "staff";
   roles: string[];
   consentRequired: boolean;
+  /** Photo from Google or LinkedIn (https only). Display only: the API stores no photo. */
+  photoUrl?: string | null;
+  /** The companies a client belongs to (empty until the company is set up). */
+  companies?: { role: string; permissions: string[]; company: { id: string; name: string; slug: string } }[];
 }
 
 export type Area = "candidate" | "employer" | "admin";
 
 export const areaOf = (u: AuthUser): Area => (u.realm === "staff" ? "admin" : u.kind === "CLIENT" ? "employer" : "candidate");
-
-/**
- * The areas still read the mock data until DEMO-10, so a real user is shown on the first mock
- * candidate / company. The role and the sign-in are real; the data on screen is not yet.
- */
-// shortcut: staff two-step is trusted because Keycloak enforces it; the real data screens (DEMO-10) must check GET /auth/2fa, never copy this.
-function showArea(user: AuthUser | null) {
-  const s = usePlatformStore.getState();
-  if (!user) return s.setSession({ role: "guest" });
-  const area = areaOf(user);
-  if (area === "candidate") s.setSession({ role: "candidate", candidateId: s.candidates[0]?.id });
-  else if (area === "employer") s.setSession({ role: "employer", companyId: s.companies[0]?.id, employerMemberId: s.companies[0]?.team[0]?.id });
-  else s.setSession({ role: "admin", adminId: "adm-1", adminTwoFactorPassed: true }); // staff two-step is enforced by Keycloak
-}
 
 interface AuthState {
   ready: boolean;
@@ -48,7 +37,6 @@ interface AuthState {
 function forget() {
   clearToken();
   setRealm(null);
-  showArea(null);
   useAuthStore.setState({ user: null, refused: false });
 }
 
@@ -77,7 +65,6 @@ export const useAuthStore = create<AuthState>((set) => ({
       clearToken();
       setRealm(null);
     }
-    showArea(user);
     set({ user, ready: true, refused: !user && refused });
   },
   signOut: async () => {
@@ -96,10 +83,12 @@ export const useAuthStore = create<AuthState>((set) => ({
 }));
 
 /** Sends the browser to the backend sign-in; the backend brings it back to returnTo. Sign-up is the form in AuthPage. */
-export function startSignIn(area: Area, returnTo?: string) {
+export type Idp = "google" | "linkedin";
+export function startSignIn(area: Area, returnTo?: string, idp?: Idp) {
   const staff = area === "admin";
   setPendingRealm(staff ? "staff" : "main");
   const query = new URLSearchParams({ returnTo: returnTo ?? `/${area}` });
   if (area === "employer") query.set("as", "client");
+  if (idp && !staff) query.set("idp", idp); // the API sends the browser straight to Google or LinkedIn
   window.location.href = apiUrl(`${staff ? "/auth/staff/login" : "/auth/login"}?${query}`);
 }

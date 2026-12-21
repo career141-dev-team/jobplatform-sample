@@ -44,11 +44,12 @@ import {
   Wallet,
   X,
 } from "lucide-react";
-import { cn, COUNTRIES, initials } from "@/lib/utils";
+import { cn, COUNTRIES } from "@/lib/utils";
 import { usePlatformStore } from "@/store/usePlatformStore";
-import { useAuthStore } from "@/store/useAuthStore";
+import { areaOf, useAuthStore } from "@/store/useAuthStore";
 import { noticeText, useBell } from "@/lib/candidate";
-import type { CountryCode, Role } from "@/types";
+import { adminCan } from "@/lib/admin";
+import type { CountryCode } from "@/types";
 import { Avatar, Badge, Button, Modal, buttonClass, useToast } from "@/components/shared/ui";
 
 type NavItem = {
@@ -73,35 +74,19 @@ export const candidateNav: NavItem[] = [
 export const employerNav: NavItem[] = [
   { href: "/employer", label: "Overview", icon: LayoutDashboard, section: "Hiring" },
   { href: "/employer/jobs", label: "Jobs", icon: Briefcase, section: "Hiring" },
-  { href: "/employer/applications", label: "Applications", icon: Inbox, section: "Hiring", counter: "employerNew" },
-  { href: "/employer/search", label: "Candidate search", icon: Search, section: "Hiring" },
-  { href: "/employer/messages", label: "Messages", icon: MessageSquare, section: "Insight", counter: "employerMessages" },
-  { href: "/employer/analytics", label: "Analytics", icon: BarChart3, section: "Insight" },
+  { href: "/employer/applications", label: "Applications", icon: Inbox, section: "Hiring" },
+  { href: "/employer/messages", label: "Messages", icon: MessageSquare, section: "Hiring" },
   { href: "/employer/company", label: "Company", icon: Building2, section: "Account" },
-  { href: "/employer/billing", label: "Billing", icon: CreditCard, section: "Account" },
-  { href: "/employer/settings", label: "Settings", icon: Settings, section: "Account" },
 ];
 
 export const adminNav: NavItem[] = [
   { href: "/admin", label: "Overview", icon: Gauge, section: "Operations" },
-  { href: "/admin/verification", label: "Verification", icon: ShieldCheck, section: "Operations", counter: "adminQueue" },
-  { href: "/admin/jobs", label: "Jobs", icon: Briefcase, section: "Operations" },
-  { href: "/admin/candidates", label: "Candidates", icon: Users, section: "Operations" },
-  { href: "/admin/payments", label: "Payments", icon: Wallet, section: "Commerce" },
-  { href: "/admin/packages", label: "Packages", icon: Package, section: "Commerce" },
-  { href: "/admin/content", label: "Content", icon: FileText, section: "Commerce" },
-  { href: "/admin/support", label: "Support", icon: LifeBuoy, section: "Governance" },
-  { href: "/admin/matching", label: "Matching quality", icon: ListChecks, section: "Governance" },
-  { href: "/admin/access", label: "Access", icon: ClipboardCheck, section: "Governance" },
-  { href: "/admin/audit", label: "Audit", icon: Compass, section: "Governance" },
+  { href: "/admin/jobs", label: "Held jobs", icon: Briefcase, section: "Operations" },
+  { href: "/admin/candidates", label: "Duplicate CVs", icon: Users, section: "Operations" },
+  { href: "/admin/support", label: "Support", icon: LifeBuoy, section: "Support" },
 ];
 
-const roleLabels: Record<Role, string> = {
-  guest: "Guest",
-  candidate: "Candidate",
-  employer: "Employer",
-  admin: "Admin",
-};
+const areaLabels = { candidate: "Candidate", employer: "Employer", admin: "Admin" } as const;
 
 const standaloneLinks = [
   { href: "/jobs", label: "Find jobs" },
@@ -126,45 +111,24 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const isEmployer = pathname.startsWith("/employer");
   const isAdmin = pathname.startsWith("/admin");
   const inWorkspace = isCandidate || isEmployer || isAdmin;
-  const panelNav = isCandidate ? candidateNav : isEmployer ? employerNav : isAdmin ? adminNav : [];
-  const company = store.companies.find((c) => c.id === store.session.companyId);
-  const candidate = store.candidates.find((c) => c.id === store.session.candidateId);
-
-  const audience = isAdmin ? "admin" : isEmployer ? "employer" : "candidate";
-  const recipientId = isAdmin ? "admin" : isEmployer ? store.session.companyId ?? "" : store.session.candidateId ?? "";
-  // A signed-in candidate's bell and message badge come from the real API; every other area still shows the sample data.
+  const staffRoles = useAuthStore((s) => s.user?.roles) ?? [];
+  const adminMenu = adminNav.filter((n) => n.href === "/admin" || adminCan(staffRoles, n.href.split("/")[2] as "jobs" | "candidates" | "support"));
+  const panelNav = isCandidate ? candidateNav : isEmployer ? employerNav : isAdmin ? adminMenu : [];
+  // Who is signed in comes from GET /auth/me. Only the candidate's bell and message badge are on the real API; the other areas have no bell yet.
   const authUser = useAuthStore((s) => s.user);
+  const company = authUser?.companies?.[0]?.company;
+  const who = (isEmployer ? company?.name : authUser?.fullName) || authUser?.email || "";
   const realBell = isCandidate && authUser?.kind === "CANDIDATE";
   const bell = useBell(realBell);
-  const sampleNotifications = store.notifications
-    .filter((n) => n.audience === audience && n.recipientId === recipientId)
-    .sort((a, b) => +new Date(b.at) - +new Date(a.at));
   const notifications = realBell
     ? bell.items.map((n) => {
         const t = noticeText(n);
         return { id: n.id, title: t.title, body: t.body, href: t.href, at: n.createdAt, read: !!n.readAt };
       })
-    : sampleNotifications;
-  const unread = realBell ? bell.unread : sampleNotifications.filter((n) => !n.read).length;
+    : [];
+  const unread = realBell ? bell.unread : 0;
 
-  const baseCounters = React.useMemo(() => {
-    const candidateMessages = store.conversations
-      .filter((c) => c.candidateId === store.session.candidateId)
-      .flatMap((c) => c.messages.filter((m) => m.sender === "employer" && !m.read)).length;
-    const companyId = store.session.companyId;
-    const employerMessages = store.conversations
-      .filter((c) => c.companyId === companyId)
-      .flatMap((c) => c.messages.filter((m) => m.sender === "candidate" && !m.read)).length;
-    const employerNew = store.applications.filter(
-      (a) => a.companyId === companyId && a.stage === "Application Received",
-    ).length;
-    const adminQueue =
-      store.companies.filter((c) => !c.kycComplete || c.missingDetails.length > 0).length +
-      store.jobReports.filter((r) => r.status === "Open").length +
-      store.invoices.filter((i) => i.status === "Failed").length;
-    return { candidateMessages, employerMessages, employerNew, adminQueue };
-  }, [store.conversations, store.applications, store.companies, store.jobReports, store.invoices, store.session]);
-  const counters = realBell ? { ...baseCounters, candidateMessages: bell.messages } : baseCounters;
+  const counters = { candidateMessages: realBell ? bell.messages : 0, employerNew: 0, employerMessages: 0, adminQueue: 0 };
 
   React.useEffect(() => {
     setNavOpen(false);
@@ -186,12 +150,6 @@ export function Shell({ children }: { children: React.ReactNode }) {
 
   const isActive = (href: string) => (href.split("/").length === 2 ? pathname === href : pathname.startsWith(href));
 
-
-  const activityCount = isCandidate
-    ? counters.candidateMessages
-    : isEmployer
-      ? counters.employerNew + counters.employerMessages
-      : counters.adminQueue;
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -221,11 +179,6 @@ export function Shell({ children }: { children: React.ReactNode }) {
                   { label: currentLabel(panelNav, pathname) },
                 ]}
               />
-              {store.phase === 2 && (
-                <span className="ml-1 rounded border border-accent/25 bg-accent/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-accent">
-                  ATS
-                </span>
-              )}
             </div>
           ) : (
             <nav className="ml-2 hidden items-center gap-0.5 md:flex">
@@ -295,7 +248,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
               {store.theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
 
-            {store.session.role !== "guest" && (
+            {realBell && (
               <div className="relative">
                 <button
                   onClick={() => {
@@ -321,8 +274,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
                         <button
                           className="text-[11px] font-medium text-muted-foreground hover:text-foreground"
                           onClick={() => {
-                            if (realBell) void bell.markAll();
-                            else store.markNotificationsRead(audience, recipientId);
+                            void bell.markAll();
                             setNotifOpen(false);
                             toast("All notifications marked as read", "info");
                           }}
@@ -336,8 +288,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
                             key={n.id}
                             href={n.href ?? "#"}
                             onClick={() => {
-                              if (realBell) void bell.markOne(n.id);
-                              else store.markNotificationRead(n.id);
+                              void bell.markOne(n.id);
                               setNotifOpen(false);
                             }}
                             className={cn(
@@ -365,7 +316,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
               </div>
             )}
 
-            {store.session.role === "guest" ? (
+            {!authUser ? (
               <div className="flex items-center gap-1.5">
                 <Link href="/auth" className={buttonClass("ghost", "sm", "hidden sm:inline-flex")}>
                   Sign in
@@ -385,8 +336,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
                   aria-label="Account menu"
                 >
                   <Avatar
-                    name={isAdmin ? "Nadeesha Wijeratne" : isEmployer ? company?.name ?? "Employer" : candidate?.name ?? "Candidate"}
-                    color={isEmployer ? company?.logoColor : isAdmin ? "#334155" : "#0f766e"}
+                    name={who || "Account"}
+                    color={isAdmin ? "#334155" : isEmployer ? "#1d4ed8" : "#0f766e"}
                     size="sm"
                     square
                   />
@@ -398,9 +349,9 @@ export function Shell({ children }: { children: React.ReactNode }) {
                     <div className="absolute right-0 z-20 mt-2 w-60 overflow-hidden rounded-xl border border-border bg-card shadow-pop animate-slide-up">
                       <div className="border-b border-border px-3.5 py-3">
                         <p className="truncate text-xs font-semibold">
-                          {isAdmin ? "Nadeesha Wijeratne" : isEmployer ? company?.name : candidate?.name}
+                          {who}
                         </p>
-                        <p className="mt-0.5 text-[11px] text-muted-foreground">{roleLabels[store.session.role]} account</p>
+                        <p className="mt-0.5 text-[11px] text-muted-foreground">{isAdmin ? "Admin" : isEmployer ? "Employer" : "Candidate"} account</p>
                       </div>
                       <Link
                         href="/"
@@ -411,7 +362,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
                       </Link>
                       {inWorkspace && (
                         <Link
-                          href={isCandidate ? "/candidate/profile" : isEmployer ? "/employer/settings" : "/admin/access"}
+                          href={isCandidate ? "/candidate/profile" : isEmployer ? "/employer/company" : "/admin"}
                           onClick={() => setAccountOpen(false)}
                           className="flex items-center gap-2 px-3.5 py-2.5 text-xs hover:bg-muted"
                         >
@@ -503,20 +454,6 @@ export function Shell({ children }: { children: React.ReactNode }) {
             </nav>
 
             <div className="border-t border-border p-2.5">
-              {!collapsed && (
-                <div className="mb-2 rounded-lg border border-border bg-background/60 px-2.5 py-2">
-                  <p className="flex items-center gap-1.5 text-[11px] font-medium text-foreground">
-                    <span className="relative flex h-1.5 w-1.5">
-                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-accent opacity-60" />
-                      <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-accent" />
-                    </span>
-                    Phase {store.phase} · {store.phase === 2 ? "ATS enabled" : "Core marketplace"}
-                  </p>
-                  <p className="mt-0.5 text-[10px] leading-relaxed text-muted-foreground">
-                    {store.phase === 2 ? "Pipeline stages, interviews and offers are live." : "Switch phase in demo controls."}
-                  </p>
-                </div>
-              )}
               <button
                 onClick={() => setCollapsed((v) => !v)}
                 className={cn(
@@ -548,13 +485,6 @@ export function Shell({ children }: { children: React.ReactNode }) {
             </p>
           </div>
         </footer>
-      )}
-
-      {inWorkspace && (
-        <DemoDock
-          onOpenPalette={() => setPaletteOpen(true)}
-          activityCount={activityCount}
-        />
       )}
 
       {navOpen && (
@@ -658,80 +588,8 @@ function relativeTime(iso: string) {
   return days === 1 ? "Yesterday" : `${days} days ago`;
 }
 
-function DemoDock({
-  onOpenPalette,
-  activityCount,
-}: {
-  onOpenPalette: () => void;
-  activityCount: number;
-}) {
-  const store = usePlatformStore();
-  const [open, setOpen] = React.useState(false);
-
-  return (
-    <div className="no-print fixed bottom-3 right-3 z-[85] flex flex-col items-end gap-2">
-      {open && (
-        <div className="w-[290px] overflow-hidden rounded-xl border border-slate-700/60 bg-slate-900 text-slate-100 shadow-pop animate-slide-up">
-          <div className="flex items-center justify-between border-b border-white/10 px-3 py-2.5">
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-400">Demo controls</p>
-              <p className="mt-0.5 text-[10px] text-slate-500">Sample data · sign-in is real</p>
-            </div>
-            <span className="flex items-center gap-1 text-[10px] text-emerald-400">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> Live
-            </span>
-          </div>
-          <div className="p-2">
-            <div className="mt-2 flex gap-1">
-              {[1, 2].map((p) => (
-                <button
-                  key={p}
-                  onClick={() => store.setPhase(p as 1 | 2)}
-                  className={cn(
-                    "flex-1 rounded-md border px-2 py-1.5 text-[10px] font-medium transition",
-                    store.phase === p
-                      ? "border-emerald-400/40 bg-emerald-400/10 text-emerald-300"
-                      : "border-white/10 text-slate-400 hover:text-slate-200",
-                  )}
-                >
-                  Phase {p}
-                  {p === 2 ? " · ATS" : " · Core"}
-                </button>
-              ))}
-            </div>
-            <div className="mt-2 flex gap-1">
-              <button
-                onClick={onOpenPalette}
-                className="flex flex-1 items-center justify-center gap-1 rounded-md border border-white/10 px-2 py-1.5 text-[10px] text-slate-300 hover:bg-white/5"
-              >
-                <Search className="h-3 w-3" /> Search
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-      <button
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        className="flex h-9 items-center gap-2 rounded-full border border-slate-700/70 bg-slate-900 pl-2.5 pr-3 text-[11px] font-medium text-slate-200 shadow-pop transition hover:bg-slate-800"
-      >
-        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-400/15 text-emerald-300">
-          <Sparkles className="h-3 w-3" />
-        </span>
-        <span className="hidden sm:inline">Demo</span>
-        <span className="text-slate-400">·</span>
-        <span>{roleLabels[store.session.role]}</span>
-        {activityCount > 0 && (
-          <span className="tnum rounded-full bg-white/10 px-1.5 text-[10px] text-slate-300">{activityCount}</span>
-        )}
-        <ChevronDown className={cn("h-3 w-3 text-slate-500 transition", open && "rotate-180")} />
-      </button>
-    </div>
-  );
-}
-
 function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const store = usePlatformStore();
+  const me = useAuthStore((s) => s.user);
   const router = useRouter();
   const [query, setQuery] = React.useState("");
   const inputRef = React.useRef<HTMLInputElement>(null);
@@ -750,21 +608,15 @@ function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void 
     };
   }, [open]);
 
-  const liveJobs = store.jobs.filter((j) => j.publicationState === "Live");
   const q = query.trim().toLowerCase();
-  const jobResults = (q
-    ? liveJobs.filter((j) => `${j.title} ${j.location.city} ${j.jobFunction}`.toLowerCase().includes(q))
-    : liveJobs.slice(0, 4)
-  ).slice(0, 5);
 
   const navTargets = [
-    { label: "Find jobs", href: "/candidate/jobs" },
-    { label: "Employer applications", href: "/employer/applications" },
-    { label: "Candidate search", href: "/employer/search" },
-    { label: "Post a vacancy", href: "/employer/jobs/new" },
-    { label: "Admin verification", href: "/admin/verification" },
-    { label: "Billing & invoices", href: "/employer/billing" },
-  ].filter((n) => !q || n.label.toLowerCase().includes(q));
+    { label: "Find jobs", href: "/jobs", area: null },
+    { label: "My applications", href: "/candidate/applications", area: "candidate" },
+    { label: "Employer applications", href: "/employer/applications", area: "employer" },
+    { label: "Post a vacancy", href: "/employer/jobs/new", area: "employer" },
+    { label: "Held jobs", href: "/admin/jobs", area: "admin" },
+  ].filter((n) => (n.area === null || (me && areaOf(me) === n.area)) && (!q || n.label.toLowerCase().includes(q)));
 
   if (!open) return null;
 
@@ -789,7 +641,7 @@ function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void 
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter") go(jobResults[0] ? `/jobs/${jobResults[0].id}` : "/jobs");
+              if (e.key === "Enter") go(query.trim() ? `/jobs?q=${encodeURIComponent(query.trim())}` : "/jobs");
             }}
             placeholder="Search jobs, people or jump to a screen…"
             className="h-11 flex-1 bg-transparent text-[13px] outline-none placeholder:text-muted-foreground/60"
@@ -797,29 +649,6 @@ function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void 
           <kbd className="rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">Esc</kbd>
         </div>
         <div className="scrollbar-thin max-h-[52vh] overflow-y-auto p-1.5">
-          {jobResults.length > 0 && (
-            <>
-              <p className="micro-label px-2 py-1.5">Vacancies</p>
-              {jobResults.map((job) => (
-                <button
-                  key={job.id}
-                  onClick={() => go(`/jobs/${job.id}`)}
-                  className="flex w-full items-center gap-2.5 rounded-md px-2 py-2 text-left transition hover:bg-muted"
-                >
-                  <span className="flex h-7 w-7 items-center justify-center rounded-md bg-muted text-[10px] font-bold">
-                    {initials(job.title)}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[13px] font-medium">{job.title}</span>
-                    <span className="block truncate text-[11px] text-muted-foreground">
-                      {job.location.islandWide ? "Island Wide" : job.location.city} · {job.employmentType}
-                    </span>
-                  </span>
-                  <ArrowRight className="h-3.5 w-3.5 text-muted-foreground/60" />
-                </button>
-              ))}
-            </>
-          )}
           {navTargets.length > 0 && (
             <>
               <p className="micro-label px-2 pb-1.5 pt-2.5">Jump to</p>
@@ -835,13 +664,13 @@ function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void 
               ))}
             </>
           )}
-          {jobResults.length === 0 && navTargets.length === 0 && (
+          {navTargets.length === 0 && (
             <p className="px-3 py-8 text-center text-xs text-muted-foreground">No matches for “{query}”.</p>
           )}
         </div>
         <div className="flex items-center justify-between border-t border-border bg-muted/30 px-3 py-1.5 text-[10px] text-muted-foreground">
           <span className="flex items-center gap-1">
-            <Check className="h-3 w-3" /> Search covers live vacancies only
+            <Check className="h-3 w-3" /> Enter searches live vacancies
           </span>
           <span>Enter to open</span>
         </div>

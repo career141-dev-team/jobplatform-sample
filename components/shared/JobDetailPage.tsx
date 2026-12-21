@@ -27,7 +27,7 @@ import {
 import { usePlatformStore } from "@/store/usePlatformStore";
 import { getJob, searchJobs, useLoad, type PublicJob } from "@/lib/public";
 import { cn, experienceLabel, formatDate, formatSalary, money, pluralize, timeAgo } from "@/lib/utils";
-import type { Job, MatchRow } from "@/types";
+import type { Job } from "@/types";
 import {
   Alert,
   Badge,
@@ -48,7 +48,7 @@ import {
   buttonClass,
   useToast,
 } from "@/components/shared/ui";
-import { JobCard, MatchSummary, MatchTable, VerificationBadge, statusTone } from "@/components/shared/JobBits";
+import { JobCard, VerificationBadge } from "@/components/shared/JobBits";
 import { ApplySignInPrompt } from "@/components/shared/ApplyFlow";
 import { ApplyDialog, SaveJobButton } from "@/components/candidate/ApplyJob";
 import { useAuthStore } from "@/store/useAuthStore";
@@ -121,7 +121,7 @@ function JobView({ job, mode }: { job: PublicJob; mode: "public" | "candidate" }
                     <Link href={`/companies/${company.id}`} className="font-medium text-foreground hover:text-primary">
                       {company.name}
                     </Link>
-                    <VerificationBadge companyId={company.id} />
+                    <VerificationBadge verified={company.verified} />
                     <span>·</span>
                     <span>{job.industry}</span>
                   </div>
@@ -283,7 +283,7 @@ function JobView({ job, mode }: { job: PublicJob; mode: "public" | "candidate" }
                     <div>
                       <div className="flex flex-wrap items-center gap-1.5">
                         <p className="text-sm font-semibold">{company.name}</p>
-                        <VerificationBadge companyId={company.id} />
+                        <VerificationBadge verified={company.verified} />
                       </div>
                       <p className="text-xs text-muted-foreground">{company.industry}</p>
                     </div>
@@ -420,67 +420,3 @@ function JobView({ job, mode }: { job: PublicJob; mode: "public" | "candidate" }
   );
 }
 
-function MatchBreakdown({ rows }: { rows: MatchRow[] }) {
-  const [filter, setFilter] = React.useState<"all" | "Required" | "Preferred">("all");
-  const [expanded, setExpanded] = React.useState<string | null>(rows[0]?.id ?? null);
-  const filtered = rows.filter((r) => filter === "all" || r.type === filter);
-
-  return (
-    <div>
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <div className="flex gap-1">
-          {(["all", "Required", "Preferred"] as const).map((f) => (
-            <button
-              key={f}
-              onClick={() => setFilter(f)}
-              className={cn(
-                "rounded-full border px-2 py-0.5 text-[11px] font-medium",
-                filter === f ? "border-primary bg-primary-soft text-primary" : "border-border text-muted-foreground",
-              )}
-            >
-              {f === "all" ? "All requirements" : f}
-            </button>
-          ))}
-        </div>
-        <span className="text-[11px] text-muted-foreground">Tap a row for evidence</span>
-      </div>
-      <div className="divide-y divide-border overflow-hidden rounded-md border border-border">
-        {filtered.map((row) => {
-          const open = expanded === row.id;
-          return (
-            <div key={row.id}>
-              <button
-                onClick={() => setExpanded(open ? null : row.id)}
-                className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left hover:bg-muted/40"
-              >
-                <span className="flex min-w-0 items-center gap-2 text-xs">
-                  <Badge tone={statusTone(row.status)} className="w-[112px] justify-center">
-                    {row.status}
-                  </Badge>
-                  <span className="truncate font-medium">{row.requirement}</span>
-                  <span className="hidden shrink-0 rounded bg-muted px-1 text-[11px] uppercase text-muted-foreground sm:inline">
-                    {row.type}
-                  </span>
-                </span>
-                <ChevronDown className={cn("h-3 w-3 shrink-0 text-muted-foreground transition", open && "rotate-180")} />
-              </button>
-              {open && (
-                <div className="bg-muted/20 px-3 pb-2.5 pt-1 text-xs leading-relaxed">
-                  <p className="text-muted-foreground">{row.evidence}</p>
-                  <p className="mt-1 flex items-center gap-1 text-[11px] text-muted-foreground/80">
-                    <Globe2 className="h-3 w-3" /> Source: {row.citation}
-                  </p>
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-export function JobDetailRoute({ params }: { params: { slug?: string[] } }) {
-  const id = params.slug?.[1] ?? "";
-  return <JobDetailPage jobId={id} mode="candidate" />;
-}

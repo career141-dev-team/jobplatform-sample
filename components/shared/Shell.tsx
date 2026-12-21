@@ -47,6 +47,7 @@ import {
 import { cn, COUNTRIES, initials } from "@/lib/utils";
 import { usePlatformStore } from "@/store/usePlatformStore";
 import { useAuthStore } from "@/store/useAuthStore";
+import { noticeText, useBell } from "@/lib/candidate";
 import type { CountryCode, Role } from "@/types";
 import { Avatar, Badge, Button, Modal, buttonClass, useToast } from "@/components/shared/ui";
 
@@ -131,12 +132,22 @@ export function Shell({ children }: { children: React.ReactNode }) {
 
   const audience = isAdmin ? "admin" : isEmployer ? "employer" : "candidate";
   const recipientId = isAdmin ? "admin" : isEmployer ? store.session.companyId ?? "" : store.session.candidateId ?? "";
-  const notifications = store.notifications
+  // A signed-in candidate's bell and message badge come from the real API; every other area still shows the sample data.
+  const authUser = useAuthStore((s) => s.user);
+  const realBell = isCandidate && authUser?.kind === "CANDIDATE";
+  const bell = useBell(realBell);
+  const sampleNotifications = store.notifications
     .filter((n) => n.audience === audience && n.recipientId === recipientId)
     .sort((a, b) => +new Date(b.at) - +new Date(a.at));
-  const unread = notifications.filter((n) => !n.read).length;
+  const notifications = realBell
+    ? bell.items.map((n) => {
+        const t = noticeText(n);
+        return { id: n.id, title: t.title, body: t.body, href: t.href, at: n.createdAt, read: !!n.readAt };
+      })
+    : sampleNotifications;
+  const unread = realBell ? bell.unread : sampleNotifications.filter((n) => !n.read).length;
 
-  const counters = React.useMemo(() => {
+  const baseCounters = React.useMemo(() => {
     const candidateMessages = store.conversations
       .filter((c) => c.candidateId === store.session.candidateId)
       .flatMap((c) => c.messages.filter((m) => m.sender === "employer" && !m.read)).length;
@@ -153,6 +164,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
       store.invoices.filter((i) => i.status === "Failed").length;
     return { candidateMessages, employerMessages, employerNew, adminQueue };
   }, [store.conversations, store.applications, store.companies, store.jobReports, store.invoices, store.session]);
+  const counters = realBell ? { ...baseCounters, candidateMessages: bell.messages } : baseCounters;
 
   React.useEffect(() => {
     setNavOpen(false);
@@ -309,7 +321,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
                         <button
                           className="text-[11px] font-medium text-muted-foreground hover:text-foreground"
                           onClick={() => {
-                            store.markNotificationsRead(audience, recipientId);
+                            if (realBell) void bell.markAll();
+                            else store.markNotificationsRead(audience, recipientId);
                             setNotifOpen(false);
                             toast("All notifications marked as read", "info");
                           }}
@@ -323,7 +336,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
                             key={n.id}
                             href={n.href ?? "#"}
                             onClick={() => {
-                              store.markNotificationRead(n.id);
+                              if (realBell) void bell.markOne(n.id);
+                              else store.markNotificationRead(n.id);
                               setNotifOpen(false);
                             }}
                             className={cn(

@@ -9,6 +9,8 @@ export class ApiError extends Error {
     public status: number,
     public code: string,
     message: string,
+    /** Facts the API adds to some errors, e.g. { url } for APPLY_EXTERNALLY. */
+    public details?: Record<string, unknown>,
   ) {
     super(message);
   }
@@ -85,8 +87,8 @@ async function send(path: string, init: { method?: string; body?: unknown } = {}
   let res = await call();
   if (res.status === 401 && (await refreshToken())) res = await call();
   if (!res.ok) {
-    const b = (await res.json().catch(() => ({}))) as { code?: string; message?: string | string[] };
-    throw new ApiError(res.status, b.code ?? "ERROR", [b.message].flat().join(" ") || res.statusText);
+    const b = (await res.json().catch(() => ({}))) as { code?: string; message?: string | string[]; details?: Record<string, unknown> };
+    throw new ApiError(res.status, b.code ?? "ERROR", [b.message].flat().join(" ") || res.statusText, b.details);
   }
   return res;
 }

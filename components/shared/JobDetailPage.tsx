@@ -50,6 +50,8 @@ import {
 } from "@/components/shared/ui";
 import { JobCard, MatchSummary, MatchTable, VerificationBadge, statusTone } from "@/components/shared/JobBits";
 import { ApplySignInPrompt } from "@/components/shared/ApplyFlow";
+import { ApplyDialog, SaveJobButton } from "@/components/candidate/ApplyJob";
+import { useAuthStore } from "@/store/useAuthStore";
 
 export function JobDetailPage({ jobId, mode = "public" }: { jobId: string; mode?: "public" | "candidate" }) {
   const loaded = useLoad(() => getJob(jobId), [jobId]);
@@ -81,7 +83,8 @@ function JobView({ job, mode }: { job: PublicJob; mode: "public" | "candidate" }
   const { toast } = useToast();
   const router = useRouter();
   const company = job.company;
-  const candidate = store.candidates.find((c) => c.id === store.session.candidateId);
+  const isCandidate = useAuthStore((s) => s.user?.kind === "CANDIDATE");
+  const [applyOpen, setApplyOpen] = React.useState(false);
   const [tab, setTab] = React.useState("overview");
   const [signInOpen, setSignInOpen] = React.useState(false);
   const [shareOpen, setShareOpen] = React.useState(false);
@@ -156,8 +159,8 @@ function JobView({ job, mode }: { job: PublicJob; mode: "public" | "candidate" }
               </div>
 
               <div className="mt-3 flex flex-wrap gap-2">
-                {candidate ? (
-                  <Button disabled title="Applications open soon on this demo">
+                {isCandidate ? (
+                  <Button onClick={() => setApplyOpen(true)}>
                     <Send className="h-4 w-4" /> Apply now
                   </Button>
                 ) : (
@@ -165,6 +168,7 @@ function JobView({ job, mode }: { job: PublicJob; mode: "public" | "candidate" }
                     <Send className="h-4 w-4" /> Apply now
                   </Button>
                 )}
+                {isCandidate && <SaveJobButton jobId={job.id} />}
                 <Button variant="outline" onClick={() => setShareOpen(true)}>
                   <Share2 className="h-4 w-4" /> Share
                 </Button>
@@ -381,6 +385,7 @@ function JobView({ job, mode }: { job: PublicJob; mode: "public" | "candidate" }
       )}
 
       <ApplySignInPrompt open={signInOpen} onClose={() => setSignInOpen(false)} job={job} />
+      {isCandidate && <ApplyDialog job={{ id: job.id, title: job.title }} open={applyOpen} onClose={() => setApplyOpen(false)} />}
 
       <Modal
         open={shareOpen}

@@ -38,5 +38,23 @@ One line per thing the UI has (or had) that the API does not do yet. Do not inve
 - Notification settings: WhatsApp and SMS stay off until the user turns them on, as the API says.
 - Profile: no field for languages, city typed as text or work arrangement as a single choice; the profile has a location picker (province, district, city) and job preferences instead. CV extraction review is not in the UI.
 - Profile: there is no "six-month review" reminder or "profile views" count in the API, so the reminder banner and the views metric are removed.
-- Overview: recommended jobs and the profile bar are real. Applications, saved jobs and messages stay sample data until their tasks.
+- Overview: recommended jobs and the profile bar are real. Applications, saved jobs and messages became real in DEMO-07.
 - Delete account: signs the user out at once and the API erases the data after 30 days. Signing in again being refused is not yet tested end to end.
+
+## DEMO-07 (apply, applications, saved jobs, messages, notifications)
+
+- Demo data: all 20 demo jobs use the "CV" apply method and none has screening questions. So Apply needs a CV, and CV upload fails on the demo until R2 and ClamAV are fixed (see above). Screening questions are built from the API's types but cannot be tried on the demo until a job has some.
+- Save: the API has no "is this job saved" call, so the job page looks in the newest 50 saved jobs; an older save would show as not saved.
+- Saved page: the "Saved searches" and "Following" tabs were removed. Saved searches live under Alerts (DEMO-06); `GET /me/followed-companies` exists but follow / unfollow is not built yet.
+- Applications: search by job title only (the API has no status filter). A sent application cannot be edited. A draft continues from its job page.
+- Messages: no file attachments in the reply box yet (the API accepts one), and no live socket, so the open thread refreshes every 30 seconds. Starting a conversation is the employer's side only (API rule).
+- Notifications: the bell shows the newest 20 for a signed-in candidate and refreshes every minute; there is no "see all" page and push is not wired. Titles for events the UI does not know yet are generic. The employer and admin bells still show sample data.
+- Overview: the "Activity insight" card (CV view counts) was removed. The overview endpoint's own `unreadMessages` is a stub (TODO BE-29), so the page uses `/me/messages/unread-count`.
+- Status words: the On hold, Job closed, Not selected and Withdrawn lines in the application panel are fixed text in the UI (On hold uses the director's wording). The API sends no text for them.
+- C-18 "you were picked up": the API only records "CV opened" in the application timeline, with no notification event, so there is no alert and no count. Needs a backend event and the director's wording.
+- C-20 "not called": the API has `application.not_selected` but no "not called" event or template. Not built.
+- C-23 similar jobs after applying: not on the "Application sent" screen yet.
+- C-17: the "contact me" option and the coordinator name are not shown (the receipt has only a message and the reply days).
+- Save: ask the backend team for `isSaved` on the job response. Until then the Save button may show "Save" for an older saved job; pressing it is safe because saving twice changes nothing.
+- Director decision needed: a candidate who withdraws can never apply to that job again (API rule). The screen warns first.
+

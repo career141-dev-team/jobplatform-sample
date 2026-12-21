@@ -58,3 +58,16 @@ One line per thing the UI has (or had) that the API does not do yet. Do not inve
 - Save: ask the backend team for `isSaved` on the job response. Until then the Save button may show "Save" for an older saved job; pressing it is safe because saving twice changes nothing.
 - Director decision needed: a candidate who withdraws can never apply to that job again (API rule). The screen warns first.
 
+- Overview: recommended jobs and the profile bar are real. Applications, saved jobs and messages stay sample data until their tasks.
+- Delete account: signs the user out at once and the API erases the data after 30 days. The live test (21 Dec) showed the API refuses the deleted user, but see the launch blocker below.
+
+## DEMO-06 live test findings (21 Dec 2026)
+
+- Launch blocker (backend): `DELETE /me/account` hides the profile and the API refuses the user (`/auth/me` gives 401), but the Keycloak user stays enabled, so the old email and password still pass the sign-in page. The backend must disable or remove the Keycloak user too (PDPA). The UI now shows "This account was deleted or is no longer active" after such a sign-in.
+- Launch need (also demo-blocking): no R2 storage is set in `/opt/demo/.env`, so CV upload, CV download and "Download my data" answer 503 / "File storage is not set up yet". They cannot be tested on the demo until a demo bucket and key are added.
+- Launch need (also demo-blocking): the ClamAV container was unhealthy (clamd not running), so uploads fail the virus scan until it is restarted. A CV upload without a virus scan must never go live.
+- Demo-only limit: WhatsApp is not connected, so phone codes always arrive by the email backup (Mailpit) and the phone can never reach "Verified" on the demo.
+- Phone: the bot check now shows after the API asks for it (after 2 codes in an hour). On the demo it uses Cloudflare's always-pass test key.
+- To test once R2 exists: the 30-day erase after Delete my account also removes the CV files from R2; CV download and Download my data work.
+- No support page or email exists to link from "contact support" yet.
+- Release checklist: production needs a real Turnstile site key (the demo uses Cloudflare's always-pass test key).

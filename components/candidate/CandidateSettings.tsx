@@ -5,6 +5,7 @@ import * as React from "react";
 import { BadgeCheck, Download, FileText, Mail, Trash2, Upload } from "lucide-react";
 import { useAuthStore } from "@/store/useAuthStore";
 import { formatDate } from "@/lib/utils";
+import { Turnstile } from "@/components/shared/AuthPage";
 import {
   deleteAccount,
   deleteCv,
@@ -134,15 +135,22 @@ export function PhoneCard() {
   const [note, setNote] = React.useState("");
   const [error, setError] = React.useState("");
   const [busy, setBusy] = React.useState(false);
+  // after 2 codes in an hour the API wants a bot-check token; a token works once, so the widget is redrawn (key) after each try
+  const [needCaptcha, setNeedCaptcha] = React.useState(false);
+  const [captcha, setCaptcha] = React.useState("");
+  const [widget, setWidget] = React.useState(0);
 
   const wrap = async (job: () => Promise<void>) => {
     setBusy(true);
     setError("");
+    setNote("");
     try {
       await job();
     } catch (e) {
-      // after 2 codes in an hour the API asks for a CAPTCHA this page does not have yet
-      setError(/CAPTCHA/i.test(errorText(e)) ? "Too many codes were requested. Please try again in an hour." : errorText(e));
+      if (/CAPTCHA/i.test(errorText(e))) {
+        setNeedCaptcha(true);
+        setError("Please complete the bot check, then press Send code again.");
+      } else setError(errorText(e));
     } finally {
       setBusy(false);
     }
@@ -163,12 +171,16 @@ export function PhoneCard() {
             <Field label="Verify your mobile number" hint="International format, for example +94771234567. We send a 6-digit code by WhatsApp.">
               <Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+94771234567" inputMode="tel" />
             </Field>
+            {needCaptcha && <Turnstile key={widget} onToken={setCaptcha} />}
             <Button
               size="sm"
-              disabled={busy || phone.trim().length < 8}
+              disabled={busy || phone.trim().length < 8 || (needCaptcha && !captcha)}
               onClick={() =>
                 wrap(async () => {
-                  const r = await sendPhoneCode(phone.trim());
+                  const token = captcha || undefined;
+                  setCaptcha("");
+                  setWidget((n) => n + 1);
+                  const r = await sendPhoneCode(phone.trim(), token);
                   if (!r.sent) throw new Error("We could not send the code. Please try again later.");
                   setBackup(r.backup);
                   setNote(r.backup === "email" ? "If WhatsApp does not deliver within a minute, the same code goes to your account email." : "");

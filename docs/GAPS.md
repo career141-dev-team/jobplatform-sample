@@ -13,7 +13,7 @@ One line per thing the UI shows that the API cannot do yet. The button is hidden
 - Company page: no team size, registration number or join date in the public API.
 - Home page: "Applications submitted" and "Districts covered" removed (no public counts). "Recommended for you" removed (needs matching).
 - Pricing: `GET /pricing` shows packages and build-your-own options; the live price calculator and checkout come with the billing task.
-- Mock data files stay until DEMO-10.
+- Mock data files were removed in DEMO-10.
 - Home page: "Verified employers" count removed (the API has no total for it).
 - Prices on /pricing are the seeded placeholders until finance approves them (B-02). Collections filter is single-choice.
 One line per thing the UI has (or had) that the API does not do yet. Do not invent endpoints: tell the backend team.
@@ -21,10 +21,10 @@ One line per thing the UI has (or had) that the API does not do yet. Do not inve
 - Candidate sign-up had a "City" field; `POST /auth/register/candidate` has no city, so the field is gone (DEMO-04).
 - "Forgot password" had no endpoint in the API; it is on the Keycloak sign-in page, so the button is gone (DEMO-04).
 - A new client has no company yet and the API does have a company-setup call (`POST /companies`, wrongly missed here), now used by the company form in DEMO-08; `/company/setup` goes to `/employer` (DEMO-04).
-- Signed-in users are shown on the first sample candidate / company until the mock data is replaced in DEMO-10 (DEMO-04).
+- Done in DEMO-10: the sample candidate / company is gone; every area reads the signed-in user from /auth/me.
 - The demo role switcher and the demo reset button are gone: sign-in is real, and the sample data cannot be reset from the UI (DEMO-04).
 - The demo has no Terms or Privacy pages to link from the consent screen (DEMO-04).
-- TODO DEMO-10: the area guards still read the sample store's role (kept in the browser). When real data arrives, every guard must read the signed-in user from /auth/me, and the API must enforce role and company ownership.
+- Done in DEMO-10: every area guard reads the signed-in user from /auth/me. The API still enforces role and company ownership.
 - Launch blocker: sign-up uses Cloudflare's always-pass test bot key on the demo. Production needs a real Turnstile key.
 - After the email code the user signs in again on the Keycloak page (two steps). A known friction point for the director.
 
@@ -38,7 +38,7 @@ One line per thing the UI has (or had) that the API does not do yet. Do not inve
 - Notification settings: WhatsApp and SMS stay off until the user turns them on, as the API says.
 - Profile: no field for languages, city typed as text or work arrangement as a single choice; the profile has a location picker (province, district, city) and job preferences instead. CV extraction review is not in the UI.
 - Profile: there is no "six-month review" reminder or "profile views" count in the API, so the reminder banner and the views metric are removed.
-- Overview: recommended jobs and the profile bar are real. Applications, saved jobs and messages stay sample data until their tasks.
+- Overview: recommended jobs and the profile bar are real. Applications, saved jobs and messages became real in DEMO-07.
 - Delete account: signs the user out at once and the API erases the data after 30 days. Signing in again being refused is not yet tested end to end.
 
 ## DEMO-08 (employer: post a job and pay)
@@ -49,8 +49,8 @@ One line per thing the UI has (or had) that the API does not do yet. Do not inve
 - Wizard: no poster upload, campaigns, start date or "interview within" field, no quality tips (`GET .../tips`), and a saved draft shows its place by name only (choose again to change it). Salary is LKR per month only.
 - My jobs: lists the real jobs and drafts and continues a draft. Pause, close, renew, duplicate, boost and share are not built (the old sample buttons are gone for a signed-in client).
 - Credits: no "publish with a credit" path and no credits pill yet (`/credits`, `publish-with-credit`).
-- Company: the setup form asks only name, industry and size. Logo, about and website are on the sample company screen until DEMO-10.
-- The other employer screens (overview, applications, messages, billing, analytics) still show sample data.
+- Company: the setup form asks only name, industry and size. About and website are on the Company screen (DEMO-09); logo is not built.
+- The other employer screens (overview numbers, billing, analytics) are not connected; see DEMO-09 and DEMO-10.
 - Invoice step: it shows the lines, VAT and total, but not the company name and billing address a real invoice needs. It also does not show an order already paid or pending: "Pay or edit" stays on a job waiting for the payment webhook. The API refuses a second payment (ALREADY_PAID) and reuses the open order, so a double click is safe.
 - Quick post: the screen does not name the live-job limit for unverified companies (the API sends it as LIVE_JOB_LIMIT when reached). Needs a director decision: do level-0 jobs go live after the automatic check only, or does a person review new companies first? The proposal and the spec disagree.
 - Director decisions still open: whether salary is always shown to candidates (E-04 vs T-05); prices and VAT (B-02, B-04); PayHere plus bank transfer vs Stripe, and a manual-invoice path.
@@ -72,3 +72,34 @@ One line per thing the UI has (or had) that the API does not do yet. Do not inve
 - Done-when, PR note: met except "shortlists them", which needs a backend task (a shortlist action, plus On hold and Hired). Team, billing, analytics and overview numbers are skipped although the API has them: separate tasks, billing and credits first.
 - Not tested in a browser. Test order: a candidate applies to a live job of a demo company, that company's admin signs in, opens the applicant, marks Reviewed, sends a message, the candidate reads it. Also Ceylon Logistics (no live jobs): it should say "No live jobs yet".
 
+## DEMO-07 (apply, applications, saved jobs, messages, notifications)
+
+- Demo data: all 20 demo jobs use the "CV" apply method and none has screening questions. So Apply needs a CV, and CV upload fails on the demo until R2 and ClamAV are fixed (see above). Screening questions are built from the API's types but cannot be tried on the demo until a job has some.
+- Save: the API has no "is this job saved" call, so the job page looks in the newest 50 saved jobs; an older save would show as not saved.
+- Saved page: the "Saved searches" and "Following" tabs were removed. Saved searches live under Alerts (DEMO-06); `GET /me/followed-companies` exists but follow / unfollow is not built yet.
+- Applications: search by job title only (the API has no status filter). A sent application cannot be edited. A draft continues from its job page.
+- Messages: no file attachments in the reply box yet (the API accepts one), and no live socket, so the open thread refreshes every 30 seconds. Starting a conversation is the employer's side only (API rule).
+- Notifications: the bell shows the newest 20 for a signed-in candidate and refreshes every minute; there is no "see all" page and push is not wired. Titles for events the UI does not know yet are generic. The employer and admin bells are removed until they have an API (DEMO-10).
+- Overview: the "Activity insight" card (CV view counts) was removed. The overview endpoint's own `unreadMessages` is a stub (TODO BE-29), so the page uses `/me/messages/unread-count`.
+- Status words: the On hold, Job closed, Not selected and Withdrawn lines in the application panel are fixed text in the UI (On hold uses the director's wording). The API sends no text for them.
+- C-18 "you were picked up": the API only records "CV opened" in the application timeline, with no notification event, so there is no alert and no count. Needs a backend event and the director's wording.
+- C-20 "not called": the API has `application.not_selected` but no "not called" event or template. Not built.
+- C-23 similar jobs after applying: not on the "Application sent" screen yet.
+- C-17: the "contact me" option and the coordinator name are not shown (the receipt has only a message and the reply days).
+- Save: ask the backend team for `isSaved` on the job response. Until then the Save button may show "Save" for an older saved job; pressing it is safe because saving twice changes nothing.
+- Director decision needed: a candidate who withdraws can never apply to that job again (API rule). The screen warns first.
+
+
+## DEMO-10 (admin, mock data removed)
+
+- Admin screens built on the API: overview counts (`GET /admin/queue`, only the signed-in staff role's own keys), held and reported jobs (approve, ask for edits, reject, always with a reason), duplicate CVs (scan, decide), support tickets (read, reply, staff note, status). Everything else in the admin menu is gone and its URL says "Not connected on the demo yet".
+- Admin screens skipped although the API has them: company verification, payment issues and payments, publishing-error retry, job reports of a company, matching quality, staff accounts and roles, settings, taxonomy and tax rates, the audit log, deletion requests and "hide profile", the CV and AI summary of a ticket. The overview counts of these queues show, without a link.
+- Staff sign-in: the screen checks `GET /auth/2fa` and refuses a staff account with no authenticator. The old `showArea` shortcut that trusted Keycloak is removed.
+- Duplicate CVs: the API masks the e-mail of both accounts and does not merge them; "Same person" only records the decision.
+- Mock data removed: `data/seed.ts`, the sample store (now only theme and currency), the old employer screens (overview, jobs, wizard, applications, candidate search, messages, analytics, company, billing, settings), `lib/matching.ts`, `lib/booleanSearch.ts`, `lib/profile.ts`, and the sample types. Every area (candidate, employer, admin) now reads who is signed in from `GET /auth/me`.
+- Gone with them: the "Phase 1 / Phase 2" and role switcher demo dock, the unused sample match table code ("How you match" is not on the job page yet; the API has match results but they are not wired), employer candidate search, billing, analytics and settings screens, the bell for employer and admin (only the candidate bell is on the API).
+- Employer menu: Overview, Jobs, Applications, Messages, Company. The overview is a welcome card, not numbers (needs `/overview`, `/credits`, `/invoices`).
+- Job search "Save search": saves the keyword only, as a job alert. The other filters are not stored in a saved search yet.
+- Quick search (Ctrl+K) lists screens and sends a typed word to the job search; it no longer suggests vacancies.
+- Roles: the admin menu and screens follow the staff roles (jobs and duplicate CVs: moderation, tickets: support; super admin all). Not built: poster view for held jobs (`GET /admin/jobs/{id}/poster`) and publish-error retry.
+- DEMO-10 is NOT done until the live test is ticked: `docs/DEMO-TEST.md` is written but not ticked: it needs the PRs merged and deployed first, and two lines cannot be ticked yet (pay a job: no PayHere keys; shortlist: no API action).

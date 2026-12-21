@@ -20,7 +20,8 @@ import {
   X,
 } from "lucide-react";
 import { usePlatformStore } from "@/store/usePlatformStore";
-import type { Candidate, EmploymentType, Job, WorkArrangement } from "@/types";
+import type { EmploymentType, Job, WorkArrangement } from "@/types";
+import { createSavedSearch, errorText, listSavedSearches } from "@/lib/candidate";
 import { cn, COUNTRIES, formatDate, formatSalary, money, timeAgo } from "@/lib/utils";
 import { isPublicJob, loadChildren, loadReference, searchJobs, TYPE_CODES, useLoad, WORKPLACE_CODES, type Place, type PublicJob, type Reference } from "@/lib/public";
 import {
@@ -35,7 +36,7 @@ import {
   buttonClass,
   useToast,
 } from "@/components/shared/ui";
-import { JobCard, MatchTable } from "@/components/shared/JobBits";
+import { JobCard } from "@/components/shared/JobBits";
 
 const EMPLOYMENT_TYPES: EmploymentType[] = ["Full-time", "Part-time", "Internship", "Contract"];
 const ARRANGEMENTS: WorkArrangement[] = ["Onsite", "Hybrid", "Remote"];
@@ -105,8 +106,9 @@ export function JobSearch({
   const [searchName, setSearchName] = React.useState("");
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
   const [previewOpen, setPreviewOpen] = React.useState(false);
-  const candidate = store.candidates.find((c) => c.id === store.session.candidateId);
-  const savedSearchState = candidate?.savedSearches ?? [];
+  const [savedVersion, setSavedVersion] = React.useState(0);
+  const saved = useLoad(() => (mode === "candidate" ? listSavedSearches() : Promise.resolve(null)), [mode, savedVersion]);
+  const savedSearchState = saved.data?.items ?? [];
 
   React.useEffect(() => {
     setFilters((f) => ({
@@ -191,16 +193,22 @@ export function JobSearch({
   const count = activeFilterCount(filters);
   const selected = results.find((j) => j.id === selectedId) ?? results[0] ?? null;
 
-  const saveSearch = () => {
-    if (!candidate) return;
+  // Saved on the API as a job alert. Only the keyword is kept; the other filters are not part of a saved search yet (see GAPS).
+  const saveSearch = async () => {
     if (!searchName.trim()) {
       toast("Give your search a name first", "error");
       return;
     }
-    store.saveSearch(candidate.id, searchName.trim(), filters.q || "All jobs", count);
+    try {
+      await createSavedSearch(searchName.trim(), filters.q.trim() ? { chip: [`keyword:${filters.q.trim()}`] } : {});
+    } catch (e) {
+      toast(errorText(e), "error");
+      return;
+    }
     setSaveOpen(false);
     setSearchName("");
-    toast(`Search "${searchName.trim()}" saved. Find it under Saved Jobs.`);
+    setSavedVersion((v) => v + 1);
+    toast(`Search "${searchName.trim()}" saved as a job alert.`);
   };
 
   const selectJob = (job: Job) => {
@@ -279,7 +287,7 @@ export function JobSearch({
           {savedSearchState.map((s) => (
             <button
               key={s.id}
-              onClick={() => setFilters((f) => ({ ...f, q: s.query === "All jobs" ? "" : s.query }))}
+              onClick={() => setFilters((f) => ({ ...f, q: String((s.query.chip as string[] | undefined)?.[0] ?? "").replace(/^keyword:/, "") }))}
               className="rounded-full border border-border bg-card px-2 py-0.5 text-[11px] text-muted-foreground transition hover:border-muted-foreground/30 hover:text-foreground"
             >
               {s.name}

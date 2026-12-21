@@ -2,7 +2,6 @@
 
 import { create } from "zustand";
 import { api, ApiError, apiUrl, clearToken, getRealm, refreshToken, setPendingRealm, setRealm, takePendingRealm } from "@/lib/api";
-import { usePlatformStore } from "@/store/usePlatformStore";
 
 /** GET /auth/me */
 export interface AuthUser {
@@ -22,20 +21,6 @@ export type Area = "candidate" | "employer" | "admin";
 
 export const areaOf = (u: AuthUser): Area => (u.realm === "staff" ? "admin" : u.kind === "CLIENT" ? "employer" : "candidate");
 
-/**
- * The areas still read the mock data until DEMO-10, so a real user is shown on the first mock
- * candidate / company. The role and the sign-in are real; the data on screen is not yet.
- */
-// shortcut: staff two-step is trusted because Keycloak enforces it; the real data screens (DEMO-10) must check GET /auth/2fa, never copy this.
-function showArea(user: AuthUser | null) {
-  const s = usePlatformStore.getState();
-  if (!user) return s.setSession({ role: "guest" });
-  const area = areaOf(user);
-  if (area === "candidate") s.setSession({ role: "candidate", candidateId: s.candidates[0]?.id });
-  else if (area === "employer") s.setSession({ role: "employer", companyId: s.companies[0]?.id, employerMemberId: s.companies[0]?.team[0]?.id });
-  else s.setSession({ role: "admin", adminId: "adm-1", adminTwoFactorPassed: true }); // staff two-step is enforced by Keycloak
-}
-
 interface AuthState {
   ready: boolean;
   user: AuthUser | null;
@@ -48,7 +33,6 @@ interface AuthState {
 function forget() {
   clearToken();
   setRealm(null);
-  showArea(null);
   useAuthStore.setState({ user: null });
 }
 
@@ -70,7 +54,6 @@ export const useAuthStore = create<AuthState>((set) => ({
       clearToken();
       setRealm(null);
     }
-    showArea(user);
     set({ user, ready: true });
   },
   signOut: async () => {

@@ -1,193 +1,129 @@
 "use client";
 
 import * as React from "react";
-import { CheckCircle2, LifeBuoy, Send } from "lucide-react";
-import { usePlatformStore } from "@/store/usePlatformStore";
-import { formatDateTime } from "@/lib/utils";
-import {
-  Badge,
-  Button,
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-  EmptyState,
-  Field,
-  Input,
-  Select,
-  Textarea,
-  useToast,
-} from "@/components/shared/ui";
+import { LifeBuoy } from "lucide-react";
+import { getTicket, listTickets, replyTicket, setTicketStatus, TicketStatus } from "@/lib/admin";
+import { errorText } from "@/lib/candidate";
+import { useLoad } from "@/lib/public";
+import { formatDateTime, timeAgo } from "@/lib/utils";
+import { Alert, Badge, Button, Card, EmptyState, Select, Tabs, Textarea, useToast } from "@/components/shared/ui";
 
-const ASSIGNEES = ["Unassigned", "Finance team", "Support team", "Moderation team", "Nadeesha Wijeratne"];
+const STATUSES: TicketStatus[] = ["OPEN", "IN_PROGRESS", "WAITING_CUSTOMER", "RESOLVED", "CLOSED"];
+const label = (s: string) => s.charAt(0) + s.slice(1).toLowerCase().replace(/_/g, " ");
+const tone = (s: TicketStatus) => (s === "RESOLVED" || s === "CLOSED" ? "success" : s === "OPEN" ? "warning" : "info");
 
+/** Support tickets: read, answer the person (they get an email) or leave a note for staff, change the status. */
 export function AdminSupport() {
-  const store = usePlatformStore();
-  const { toast } = useToast();
-  const [selectedId, setSelectedId] = React.useState<string | null>(store.tickets[0]?.id ?? null);
-  const [reply, setReply] = React.useState("");
-  const [resolution, setResolution] = React.useState("");
-  const selected = store.tickets.find((t) => t.id === selectedId) ?? null;
+  const [filter, setFilter] = React.useState("OPEN");
+  const [version, setVersion] = React.useState(0);
+  const [selected, setSelected] = React.useState<string | null>(null);
+  const list = useLoad(() => listTickets(filter), [filter, version]);
 
   return (
     <div className="px-4 py-6 sm:px-6 lg:px-8">
-      <div className="mb-3">
-        <h1 className="text-[26px] font-semibold leading-tight tracking-[-0.02em]">Support</h1>
-        <p className="text-xs text-muted-foreground">
-          Assign tickets, respond to employers and candidates, and record resolutions. Support cannot browse all CVs by default.
-        </p>
-      </div>
-
+      <h1 className="text-[26px] font-semibold leading-tight tracking-[-0.02em]">Support</h1>
+      <p className="mb-3 text-xs text-muted-foreground">Tickets from the contact form and from signed-in users. Support cannot browse CVs.</p>
+      <Tabs
+        tabs={[{ id: "OPEN", label: "Open" }, { id: "IN_PROGRESS", label: "In progress" }, { id: "WAITING_CUSTOMER", label: "Waiting" }, { id: "RESOLVED", label: "Resolved" }, { id: "", label: "All" }]}
+        value={filter}
+        onChange={(f) => {
+          setFilter(f);
+          setSelected(null);
+        }}
+        className="mb-3"
+      />
       <div className="grid gap-3 lg:grid-cols-[320px_1fr]">
         <Card className="overflow-hidden">
-          <CardHeader>
-            <CardTitle>Queue ({store.tickets.filter((t) => t.status !== "Resolved").length} open)</CardTitle>
-          </CardHeader>
+          {list.error && <Alert tone="destructive">{list.error}</Alert>}
+          {list.loading && <p className="p-3 text-xs text-muted-foreground">Loading…</p>}
+          {list.data?.items.length === 0 && <EmptyState icon={LifeBuoy} title="No tickets" description="Nothing in this list." />}
           <div className="max-h-[640px] overflow-y-auto">
-            {store.tickets.map((ticket) => (
-              <button
-                key={ticket.id}
-                onClick={() => setSelectedId(ticket.id)}
-                className={`block w-full border-b border-border/60 px-3 py-2.5 text-left hover:bg-muted/40 ${
-                  selectedId === ticket.id ? "bg-primary-soft/40" : ""
-                }`}
-              >
+            {list.data?.items.map((t) => (
+              <button key={t.id} onClick={() => setSelected(t.id)} className={`block w-full border-b border-border/60 px-3 py-2.5 text-left hover:bg-muted/40 ${selected === t.id ? "bg-primary-soft/40" : ""}`}>
                 <div className="flex items-start justify-between gap-1.5">
-                  <p className="text-xs font-semibold leading-snug">{ticket.subject}</p>
-                  <Badge tone={ticket.status === "Resolved" ? "success" : ticket.status === "In progress" ? "info" : "warning"}>
-                    {ticket.status}
-                  </Badge>
+                  <p className="text-xs font-semibold leading-snug">{t.subject}</p>
+                  <Badge tone={tone(t.status)}>{label(t.status)}</Badge>
                 </div>
                 <p className="mt-0.5 text-[11px] text-muted-foreground">
-                  {ticket.requester} · {ticket.category}
-                </p>
-                <p className="mt-0.5 text-[11px] text-muted-foreground">
-                  {ticket.priority} priority · {formatDateTime(ticket.createdAt)}
+                  {t.name ?? t.email} · {timeAgo(t.updatedAt)}
                 </p>
               </button>
             ))}
           </div>
         </Card>
-
-        {selected ? (
-          <Card>
-            <CardHeader>
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div>
-                  <CardTitle>{selected.subject}</CardTitle>
-                  <p className="text-[11px] text-muted-foreground">
-                    {selected.requester} · {selected.category} · opened {formatDateTime(selected.createdAt)}
-                  </p>
-                </div>
-                <Badge tone={selected.priority === "High" ? "destructive" : selected.priority === "Medium" ? "warning" : "muted"}>
-                  {selected.priority}
-                </Badge>
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <div className="grid gap-2 sm:grid-cols-2">
-                <Field label="Status">
-                  <Select
-                    value={selected.status}
-                    onChange={(e) => {
-                      const status = e.target.value as typeof selected.status;
-                      store.updateTicket(selected.id, { status });
-                      toast(`Ticket marked ${status.toLowerCase()}.`, "info");
-                    }}
-                  >
-                    <option>Open</option>
-                    <option>In progress</option>
-                    <option>Resolved</option>
-                  </Select>
-                </Field>
-                <Field label="Assigned to">
-                  <Select
-                    value={selected.assignedTo ?? "Unassigned"}
-                    onChange={(e) => {
-                      store.updateTicket(selected.id, { assignedTo: e.target.value });
-                      toast(`Assigned to ${e.target.value}.`, "info");
-                    }}
-                  >
-                    {ASSIGNEES.map((a) => (
-                      <option key={a}>{a}</option>
-                    ))}
-                  </Select>
-                </Field>
-              </div>
-
-              <div className="space-y-2">
-                {selected.messages.map((m) => (
-                  <div
-                    key={m.id}
-                    className={`rounded-md border p-2.5 text-xs ${
-                      m.author.startsWith("Admin") ? "ml-6 border-primary/20 bg-primary-soft/40" : "mr-6 border-border bg-muted/20"
-                    }`}
-                  >
-                    <p className="text-[11px] font-semibold">{m.author}</p>
-                    <p className="mt-0.5 leading-relaxed text-muted-foreground">{m.body}</p>
-                    <p className="mt-1 text-[11px] text-muted-foreground">{formatDateTime(m.at)}</p>
-                  </div>
-                ))}
-              </div>
-
-              {selected.resolution && (
-                <div className="rounded-md border border-success/30 bg-success-soft/40 p-2.5 text-xs">
-                  <p className="flex items-center gap-1 font-semibold text-success">
-                    <CheckCircle2 className="h-3 w-3" /> Resolution
-                  </p>
-                  <p className="mt-0.5 text-muted-foreground">{selected.resolution}</p>
-                </div>
-              )}
-
-              {selected.status !== "Resolved" ? (
-                <div className="space-y-2 border-t border-border pt-3">
-                  <Field label="Reply to requester">
-                    <Textarea value={reply} onChange={(e) => setReply(e.target.value)} rows={2} placeholder="Write a response…" />
-                  </Field>
-                  <Button
-                    size="sm"
-                    onClick={() => {
-                      if (!reply.trim()) {
-                        toast("Write a reply first.", "error");
-                        return;
-                      }
-                      store.addTicketReply(selected.id, "Admin · Support", reply);
-                      setReply("");
-                      toast("Reply sent and the ticket moved to In progress.", "success");
-                    }}
-                  >
-                    <Send className="h-3 w-3" /> Send reply
-                  </Button>
-                  <Field label="Resolution note" hint="Required when marking the ticket resolved.">
-                    <Input value={resolution} onChange={(e) => setResolution(e.target.value)} placeholder="What fixed it?" />
-                  </Field>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => {
-                      if (!resolution.trim()) {
-                        toast("Add a resolution note first.", "error");
-                        return;
-                      }
-                      store.updateTicket(selected.id, { status: "Resolved", resolution });
-                      toast("Ticket resolved. Resolution recorded.", "success");
-                      setResolution("");
-                    }}
-                  >
-                    <CheckCircle2 className="h-3 w-3" /> Resolve ticket
-                  </Button>
-                </div>
-              ) : (
-                <p className="text-[11px] text-muted-foreground">This ticket is resolved and retained for audit.</p>
-              )}
-            </CardContent>
-          </Card>
-        ) : (
-          <Card>
-            <EmptyState icon={LifeBuoy} title="No ticket selected" />
-          </Card>
-        )}
+        {selected ? <Ticket id={selected} onChanged={() => setVersion((v) => v + 1)} /> : <Card><EmptyState title="Pick a ticket" description="Its messages show here." /></Card>}
       </div>
     </div>
+  );
+}
+
+function Ticket({ id, onChanged }: { id: string; onChanged: () => void }) {
+  const { toast } = useToast();
+  const [version, setVersion] = React.useState(0);
+  const t = useLoad(() => getTicket(id), [id, version]);
+  const [body, setBody] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+
+  const run = async (what: () => Promise<unknown>, ok: string) => {
+    setBusy(true);
+    try {
+      await what();
+      toast(ok);
+      setBody("");
+      setVersion((v) => v + 1);
+      onChanged();
+    } catch (e) {
+      toast(errorText(e), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (t.error) return <Alert tone="destructive">{t.error}</Alert>;
+  const d = t.data;
+  if (!d) return <Card className="p-4 text-xs text-muted-foreground">Loading…</Card>;
+  return (
+    <Card className="p-4">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h2 className="text-sm font-semibold">{d.subject}</h2>
+          <p className="text-xs text-muted-foreground">
+            {d.name ?? "No name"} · {d.email} · opened {formatDateTime(d.createdAt)}
+          </p>
+        </div>
+        <Select value={d.status} disabled={busy} onChange={(e) => run(() => setTicketStatus(id, e.target.value as TicketStatus), "Status changed.")}>
+          {STATUSES.map((s) => (
+            <option key={s} value={s}>
+              {label(s)}
+            </option>
+          ))}
+        </Select>
+      </div>
+      <div className="mt-3 space-y-2">
+        {d.messages.map((m) => (
+          <div key={m.id} className={`rounded-md border p-2 text-xs ${m.internal ? "border-warning/40 bg-warning-soft/40" : m.fromStaff ? "border-primary/30 bg-primary-soft/30" : "border-border"}`}>
+            <p className="mb-0.5 text-[11px] text-muted-foreground">
+              {m.internal ? "Staff note (not sent)" : m.fromStaff ? "Support" : "The person"} · {formatDateTime(m.createdAt)}
+            </p>
+            <p className="whitespace-pre-wrap">{m.body}</p>
+          </div>
+        ))}
+      </div>
+      {d.status === "CLOSED" ? (
+        <p className="mt-3 text-xs text-muted-foreground">This ticket is closed. Change its status to answer.</p>
+      ) : (
+        <div className="mt-3">
+          <Textarea value={body} onChange={(e) => setBody(e.target.value)} rows={3} maxLength={5000} placeholder="Write an answer…" />
+          <div className="mt-2 flex flex-wrap gap-2">
+            <Button size="sm" disabled={busy || !body.trim()} onClick={() => run(() => replyTicket(id, body.trim(), false), "Answer sent by email.")}>
+              Send to the person
+            </Button>
+            <Button size="sm" variant="outline" disabled={busy || !body.trim()} onClick={() => run(() => replyTicket(id, body.trim(), true), "Note saved.")}>
+              Save as staff note
+            </Button>
+          </div>
+        </div>
+      )}
+    </Card>
   );
 }

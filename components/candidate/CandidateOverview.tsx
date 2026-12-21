@@ -2,60 +2,29 @@
 
 import Link from "next/link";
 import * as React from "react";
-import {
-  ArrowRight,
-  Bell,
-  Bookmark,
-  CheckCircle2,
-  ChevronRight,
-  Eye,
-  FileText,
-  MessageSquare,
-  Sparkles,
-  TrendingUp,
-  UserRound,
-  X,
-} from "lucide-react";
-import { usePlatformStore } from "@/store/usePlatformStore";
-import type { Candidate } from "@/types";
-import { matchCandidateToJob } from "@/lib/matching";
-import { profileCompletion, reviewDue } from "@/lib/profile";
-import { formatDate, stageColor, timeAgo } from "@/lib/utils";
-import {
-  Badge,
-  Button,
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-  Metric,
-  MetricBand,
-  PageHeader,
-  Progress,
-  useToast,
-} from "@/components/shared/ui";
+import { ArrowRight, Bookmark, ChevronRight, FileText, MessageSquare, Sparkles, UserRound } from "lucide-react";
+import { timeAgo } from "@/lib/utils";
+import { Badge, Card, CardContent, CardHeader, CardTitle, Metric, MetricBand, PageHeader, Progress } from "@/components/shared/ui";
 import { JobCard } from "@/components/shared/JobBits";
 import { api } from "@/lib/api";
 import { toJob, type RawJob } from "@/lib/public";
-import { useCall } from "@/lib/candidate";
+import { ApplicationRow, STATUS_LABEL, listConversations, listSavedJobs, unreadMessages, useCall } from "@/lib/candidate";
 import { useAuthStore } from "@/store/useAuthStore";
 
-export function CandidateOverview({ candidate }: { candidate: Candidate }) {
-  const store = usePlatformStore();
-  const { toast } = useToast();
+/** The candidate's home. Everything here comes from the real API (DEMO-06 and DEMO-07). */
+export function CandidateOverview(_props: { candidate?: unknown }) {
   const user = useAuthStore((s) => s.user);
-  // DEMO-06: the profile bar and the recommended jobs are real; applications and messages stay sample data until their tasks.
-  const overview = useCall(() => api<{ progress: { percent: number; missing: string[] }; recommendedJobs: RawJob[] }>("/me/overview"));
+  const overview = useCall(() =>
+    api<{ progress: { percent: number; missing: string[] }; recentApplications: ApplicationRow[]; applicationsTotal: number; recommendedJobs: RawJob[] }>("/me/overview"),
+  );
+  // The overview's own message count is a stub on the backend (TODO BE-29), so the messages come from their own calls.
+  const unread = useCall(unreadMessages);
+  const convos = useCall(listConversations);
+  const saved = useCall(listSavedJobs);
+
   const completion = { percent: overview.data?.progress.percent ?? 0, missing: overview.data?.progress.missing ?? [] };
-  const applications = store.applications
-    .filter((a) => a.candidateId === candidate.id)
-    .sort((a, b) => +new Date(b.submittedAt) - +new Date(a.submittedAt));
-  const unreadMessages = store.conversations
-    .filter((c) => c.candidateId === candidate.id)
-    .flatMap((c) => c.messages.filter((m) => m.sender === "employer" && !m.read)).length;
-  const unreadNotifications = store.notifications.filter(
-    (n) => n.audience === "candidate" && n.recipientId === candidate.id && !n.read,
-  ).length;
+  const recent = overview.data?.recentApplications ?? [];
+  const unreadCount = unread.data?.unread ?? 0;
 
   return (
     <div className="space-y-6 px-4 py-6 sm:px-6 lg:px-8">
@@ -82,9 +51,9 @@ export function CandidateOverview({ candidate }: { candidate: Candidate }) {
 
       <MetricBand>
         {[
-          { label: "Applications", value: applications.filter((a) => a.stage !== "Withdrawn").length, icon: FileText, href: "/candidate/applications", note: `${applications.filter((a) => a.cvViewed).length} with CV viewed` },
-          { label: "Saved jobs", value: candidate.savedJobIds.length, icon: Bookmark, href: "/candidate/saved", note: "Shortlist to review later" },
-          { label: "Unread messages", value: unreadMessages, icon: MessageSquare, href: "/candidate/messages", note: unreadMessages ? "Employer is waiting" : "You are up to date" },
+          { label: "Applications", value: overview.data?.applicationsTotal ?? 0, icon: FileText, href: "/candidate/applications", note: "Sent to employers" },
+          { label: "Saved jobs", value: saved.data?.total ?? 0, icon: Bookmark, href: "/candidate/saved", note: "Shortlist to review later" },
+          { label: "Unread messages", value: unreadCount, icon: MessageSquare, href: "/candidate/messages", note: unreadCount ? "Employer is waiting" : "You are up to date" },
         ].map((stat) => (
           <Metric key={stat.label} {...stat} />
         ))}
@@ -122,38 +91,20 @@ export function CandidateOverview({ candidate }: { candidate: Candidate }) {
               </Link>
             </CardHeader>
             <div className="divide-y divide-border">
-              {applications.slice(0, 4).map((app) => {
-                const job = store.jobs.find((j) => j.id === app.jobId);
-                const company = store.companies.find((c) => c.id === app.companyId);
-                return (
-                  <Link
-                    key={app.id}
-                    href={`/candidate/applications/${app.id}`}
-                    className="flex items-center gap-3 px-4 py-2.5 transition hover:bg-muted/40"
-                  >
-                    <span
-                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded text-[11px] font-bold text-white"
-                      style={{ backgroundColor: company?.logoColor }}
-                    >
-                      {company?.initials}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-xs font-medium">{job?.title}</p>
-                      <p className="truncate text-[11px] text-muted-foreground">
-                        {company?.name} · submitted {timeAgo(app.submittedAt)}
-                      </p>
-                    </div>
-                    <Badge tone={store.phase === 2 ? (stageColor(app.stage) as "info") : "muted"}>
-                      {store.phase === 2 ? app.stage : "Submitted"}
-                    </Badge>
-                    <ChevronRight className="h-3 w-3 text-muted-foreground" />
-                  </Link>
-                );
-              })}
-              {applications.length === 0 && (
-                <p className="px-4 py-6 text-center text-xs text-muted-foreground">
-                  No applications yet. Start with a recommended role above.
-                </p>
+              {recent.map((app) => (
+                <Link key={app.id} href={`/candidate/applications/${app.id}`} className="flex items-center gap-3 px-4 py-2.5 transition hover:bg-muted/40">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-xs font-medium">{app.job.title}</p>
+                    <p className="truncate text-[11px] text-muted-foreground">
+                      {app.job.companyName} · updated {timeAgo(app.updatedAt)}
+                    </p>
+                  </div>
+                  <Badge tone="muted">{STATUS_LABEL[app.status]}</Badge>
+                  <ChevronRight className="h-3 w-3 text-muted-foreground" />
+                </Link>
+              ))}
+              {overview.data && recent.length === 0 && (
+                <p className="px-4 py-6 text-center text-xs text-muted-foreground">No applications yet. Start with a recommended role above.</p>
               )}
             </div>
           </Card>
@@ -183,48 +134,23 @@ export function CandidateOverview({ candidate }: { candidate: Candidate }) {
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center justify-between">
-                Unread messages
-                <Badge tone={unreadMessages ? "primary" : "muted"}>{unreadMessages}</Badge>
+                Messages
+                <Badge tone={unreadCount ? "primary" : "muted"}>{unreadCount} unread</Badge>
               </CardTitle>
             </CardHeader>
             <div className="divide-y divide-border">
-              {store.conversations
-                .filter((c) => c.candidateId === candidate.id)
-                .slice(0, 3)
-                .map((conv) => {
-                  const last = conv.messages[conv.messages.length - 1];
-                  const company = store.companies.find((c) => c.id === conv.companyId);
-                  return (
-                    <Link key={conv.id} href="/candidate/messages" className="block px-3 py-2.5 hover:bg-muted/40">
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="truncate text-xs font-medium">{company?.name}</p>
-                        {last && !last.read && last.sender === "employer" && <span className="h-1.5 w-1.5 rounded-full bg-primary" />}
-                      </div>
-                      <p className="mt-0.5 line-clamp-2 text-[11px] leading-relaxed text-muted-foreground">{last?.body}</p>
-                      <p className="mt-0.5 text-[11px] text-muted-foreground/80">{last ? timeAgo(last.at) : ""}</p>
-                    </Link>
-                  );
-                })}
-              {store.conversations.filter((c) => c.candidateId === candidate.id).length === 0 && (
-                <p className="px-3 py-6 text-center text-xs text-muted-foreground">No conversations yet.</p>
-              )}
+              {(convos.data?.items ?? []).slice(0, 3).map((c) => (
+                <Link key={c.id} href="/candidate/messages" className="block px-3 py-2.5 hover:bg-muted/40">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="truncate text-xs font-medium">{c.companyName ?? "Employer"}</p>
+                    {c.unread > 0 && <span className="h-1.5 w-1.5 rounded-full bg-primary" />}
+                  </div>
+                  {c.lastMessage && <p className="mt-0.5 line-clamp-2 text-[11px] leading-relaxed text-muted-foreground">{c.lastMessage.body}</p>}
+                  {c.lastMessageAt && <p className="mt-0.5 text-[11px] text-muted-foreground/80">{timeAgo(c.lastMessageAt)}</p>}
+                </Link>
+              ))}
+              {convos.data && convos.data.items.length === 0 && <p className="px-3 py-6 text-center text-xs text-muted-foreground">No conversations yet.</p>}
             </div>
-          </Card>
-
-          <Card>
-            <CardContent>
-              <div className="flex items-center gap-2">
-                <TrendingUp className="h-4 w-4 text-primary" />
-                <p className="text-xs font-semibold">Activity insight</p>
-              </div>
-              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                {applications.filter((a) => a.cvViewed).length} of your {applications.length} applications have had a first CV view.
-                Views and downloads are recruiter activity, not a shortlisting decision.
-              </p>
-              <div className="mt-2 flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                <Eye className="h-3 w-3" /> First views notify you once only.
-              </div>
-            </CardContent>
           </Card>
         </div>
       </div>

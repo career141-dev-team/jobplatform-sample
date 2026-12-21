@@ -1,259 +1,180 @@
 "use client";
 
-import Link from "next/link";
 import * as React from "react";
-import { Briefcase, ExternalLink, Flag, ShieldAlert } from "lucide-react";
-import { usePlatformStore } from "@/store/usePlatformStore";
-import type { Job } from "@/types";
-import { formatDate } from "@/lib/utils";
-import {
-  Badge,
-  Button,
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-  EmptyState,
-  Field,
-  LinkButton,
-  Modal,
-  Select,
-  Tabs,
-  Textarea,
-  useToast,
-} from "@/components/shared/ui";
-import { PaymentBadge, PublicationBadge } from "@/components/shared/JobBits";
+import { Briefcase } from "lucide-react";
+import { decideJob, getJobReview, JobDecision, listHeldJobs, listJobReports } from "@/lib/admin";
+import { errorText } from "@/lib/candidate";
+import { useLoad } from "@/lib/public";
+import { timeAgo } from "@/lib/utils";
+import { Alert, Badge, Button, Card, EmptyState, Field, Modal, Tabs, Textarea, useToast } from "@/components/shared/ui";
 
+const DECISIONS: { id: JobDecision; label: string; note: string }[] = [
+  { id: "KEEP", label: "Approve", note: "The job goes live for the days that were paid for." },
+  { id: "REQUEST_EDITS", label: "Ask for edits", note: "Sent back to the client with your reason." },
+  { id: "REMOVE", label: "Reject", note: "Removed. The client sees your reason." },
+];
+const words = (s: string) => s.toLowerCase().replace(/_/g, " ");
+
+/** Held jobs (checked before going live) and reported jobs: approve, ask for edits or reject, always with a reason. */
 export function AdminJobs() {
-  const store = usePlatformStore();
   const { toast } = useToast();
-  const [tab, setTab] = React.useState("reported");
-  const [moderateJob, setModerateJob] = React.useState<Job | null>(null);
-  const [reportId, setReportId] = React.useState<string | undefined>(undefined);
-  const [action, setAction] = React.useState<"keep" | "edits" | "remove">("keep");
-  const [message, setMessage] = React.useState("");
-  const [statusFilter, setStatusFilter] = React.useState("all");
+  const [tab, setTab] = React.useState("held");
+  const [version, setVersion] = React.useState(0);
+  const [open, setOpen] = React.useState<{ id: string; title: string } | null>(null);
+  const held = useLoad(listHeldJobs, [version]);
+  const reports = useLoad(listJobReports, [version]);
 
-  const reports = store.jobReports.filter((r) => r.status === "Open");
-  const jobs = store.jobs.filter((j) => (statusFilter === "all" ? true : j.publicationState === statusFilter));
-
-  const openModeration = (job: Job, report?: string) => {
-    setModerateJob(job);
-    setReportId(report);
-    setAction("keep");
-    setMessage("Reviewed the live advert and company details. The job remains compliant with Career141 policy.");
-  };
-
-  const submit = () => {
-    if (!moderateJob) return;
-    if (!message.trim()) {
-      toast("Add an explanation for the employer.", "error");
-      return;
-    }
-    const result = store.moderateJob({ jobId: moderateJob.id, reportId, action, message });
-    toast(result.message, result.ok ? "success" : "error");
-    setModerateJob(null);
-  };
+  const rows =
+    tab === "held"
+      ? (held.data?.items ?? []).map((j) => ({ key: j.id, id: j.id, title: j.title, company: j.company.name, why: j.holdReasons.map(words).join(", "), at: j.updatedAt }))
+      : (reports.data?.items ?? []).map((r) => ({ key: r.id, id: r.job.id, title: r.job.title, company: r.job.company.name, why: `Reported: ${words(r.reason)}`, at: r.createdAt }));
+  const state = tab === "held" ? held : reports;
 
   return (
     <div className="px-4 py-6 sm:px-6 lg:px-8">
-      <div className="mb-3">
-        <h1 className="text-[26px] font-semibold leading-tight tracking-[-0.02em]">Jobs & moderation</h1>
-        <p className="text-xs text-muted-foreground">
-          Review reported or suspicious jobs after publication. Keep live, request edits, or remove with an explanation.
-        </p>
-      </div>
-
+      <h1 className="text-[26px] font-semibold leading-tight tracking-[-0.02em]">Jobs & moderation</h1>
+      <p className="mb-3 text-xs text-muted-foreground">Jobs the scam check held, and jobs candidates reported. Every decision needs a reason and is kept in the audit log.</p>
       <Tabs
         tabs={[
-          { id: "reported", label: "Reported jobs", count: reports.length },
-          { id: "all", label: "All vacancies", count: store.jobs.length },
+          { id: "held", label: "Held jobs", count: held.data?.total },
+          { id: "reported", label: "Reported jobs", count: reports.data?.total },
         ]}
         value={tab}
         onChange={setTab}
         className="mb-3"
       />
-
-      {tab === "reported" && (
-        <div className="grid gap-3">
-          {reports.map((report) => {
-            const job = store.jobs.find((j) => j.id === report.jobId);
-            const company = store.companies.find((c) => c.id === job?.companyId);
-            const candidate = store.candidates.find((c) => c.id === report.candidateId);
-            if (!job || !company) return null;
-            return (
-              <Card key={report.id}>
-                <CardContent className="space-y-2">
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div>
-                      <p className="flex items-center gap-1.5 text-xs font-semibold">
-                        <Flag className="h-3 w-3 text-destructive" /> {job.title}
-                      </p>
-                      <p className="text-[11px] text-muted-foreground">
-                        {company.name} · reported by {candidate?.name ?? "a candidate"} · {formatDate(report.at)}
-                      </p>
-                    </div>
-                    <div className="flex flex-wrap gap-1">
-                      <PublicationBadge state={job.publicationState} />
-                      <PaymentBadge state={job.paymentState} />
-                      <Badge tone="destructive">{report.reason}</Badge>
-                    </div>
-                  </div>
-                  <p className="rounded border border-border bg-muted/30 p-2 text-xs leading-relaxed text-muted-foreground">
-                    “{report.detail}”
-                  </p>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Link href={`/jobs/${job.id}`} target="_blank" className="text-[11px] font-medium text-primary hover:underline">
-                      <ExternalLink className="mr-1 inline h-2.5 w-2.5" /> View live advert
-                    </Link>
-                    <span className="text-[11px] text-muted-foreground">·</span>
-                    <span className="text-[11px] text-muted-foreground">
-                      {job.salary.min > 0 ? `${(job.salary.min / 1000).toFixed(0)}k–${(job.salary.max / 1000).toFixed(0)}k LKR/mo` : "No salary"}
-                    </span>
-                    <div className="ml-auto flex gap-1.5">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => {
-                          setModerateJob(job);
-                          setReportId(report.id);
-                          setAction("keep");
-                          setMessage("Reviewed the live advert and company details. The job remains compliant with Career141 policy.");
-                        }}
-                      >
-                        Review & decide
-                      </Button>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-            );
-          })}
-          {reports.length === 0 && (
-            <Card>
-              <EmptyState icon={Flag} title="No open reports" description="Reported jobs appear here for moderation." />
-            </Card>
-          )}
-        </div>
-      )}
-
-      {tab === "all" && (
+      {state.error && <Alert tone="destructive">{state.error}</Alert>}
+      {state.loading && <p className="text-xs text-muted-foreground">Loading…</p>}
+      {!state.loading && !state.error && rows.length === 0 && (
         <Card>
-          <CardHeader className="flex-row items-center justify-between">
-            <CardTitle>All vacancies</CardTitle>
-            <Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="w-[170px]" aria-label="Filter status">
-              <option value="all">All publication states</option>
-              <option value="Live">Live</option>
-              <option value="Draft">Draft</option>
-              <option value="Paused">Paused</option>
-              <option value="Closed">Closed</option>
-            </Select>
-          </CardHeader>
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[860px] text-left text-xs">
-              <thead className="border-b border-border bg-muted/40 text-[11px] tracking-wide text-muted-foreground">
-                <tr>
-                  <th className="px-3 py-2 font-medium">Vacancy</th>
-                  <th className="px-3 py-2 font-medium">Company</th>
-                  <th className="px-3 py-2 font-medium">States</th>
-                  <th className="px-3 py-2 font-medium">Location</th>
-                  <th className="px-3 py-2 font-medium">Applicants</th>
-                  <th className="px-3 py-2 font-medium">Reports</th>
-                  <th className="px-3 py-2 text-right font-medium">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {jobs.map((job) => {
-                  const company = store.companies.find((c) => c.id === job.companyId);
-                  const open = store.jobReports.filter((r) => r.jobId === job.id && r.status === "Open").length;
-                  return (
-                    <tr key={job.id} className="hover:bg-muted/20">
-                      <td className="px-3 py-2">
-                        <Link href={`/jobs/${job.id}`} className="font-medium hover:text-primary">{job.title}</Link>
-                        <p className="text-[11px] text-muted-foreground">{job.jobFunction} · closes {formatDate(job.deadline)}</p>
-                      </td>
-                      <td className="px-3 py-2">{company?.name}</td>
-                      <td className="px-3 py-2">
-                        <div className="flex flex-col items-start gap-1">
-                          <PublicationBadge state={job.publicationState} />
-                          <PaymentBadge state={job.paymentState} />
-                        </div>
-                      </td>
-                      <td className="px-3 py-2 text-muted-foreground">{job.location.islandWide ? "Island Wide" : job.location.city}</td>
-                      <td className="px-3 py-2">{store.applications.filter((a) => a.jobId === job.id).length}</td>
-                      <td className="px-3 py-2">
-                        {open > 0 ? <Badge tone="destructive">{open} open</Badge> : <span className="text-muted-foreground">—</span>}
-                      </td>
-                      <td className="px-3 py-2 text-right">
-                        <Button size="sm" variant="outline" onClick={() => openModeration(job)}>
-                          Moderate
-                        </Button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-          {jobs.length === 0 && <EmptyState icon={Briefcase} title="No vacancies in this filter" />}
+          <EmptyState icon={Briefcase} title={tab === "held" ? "No held jobs" : "No reported jobs"} description="Nothing is waiting for a decision." />
         </Card>
       )}
-
-      <Modal
-        open={Boolean(moderateJob)}
-        onClose={() => setModerateJob(null)}
-        title="Moderation decision"
-        description={moderateJob ? `${moderateJob.title} · ${store.companies.find((c) => c.id === moderateJob.companyId)?.name}` : ""}
-        size="md"
-        footer={
-          <>
-            <Button variant="outline" onClick={() => setModerateJob(null)}>Cancel</Button>
-            <Button variant={action === "remove" ? "destructive" : "primary"} onClick={submit}>
-              {action === "remove" ? "Remove job & notify" : action === "edits" ? "Request edits" : "Keep live"}
+      <div className="grid gap-2">
+        {rows.map((r) => (
+          <Card key={r.key} className="flex flex-wrap items-center justify-between gap-3 p-3">
+            <div className="min-w-0">
+              <p className="text-sm font-semibold">{r.title}</p>
+              <p className="text-xs text-muted-foreground">
+                {r.company} · waiting {timeAgo(r.at)}
+              </p>
+              {r.why && <Badge tone="warning">{r.why}</Badge>}
+            </div>
+            <Button size="sm" onClick={() => setOpen({ id: r.id, title: r.title })}>
+              Review
             </Button>
-          </>
-        }
-      >
-        <div className="space-y-3">
-          <Field label="Decision" required>
-            <Select
-              value={action}
-              onChange={(e) => {
-                const next = e.target.value as typeof action;
-                setAction(next);
-                setMessage(
-                  next === "remove"
-                    ? "Removed after review: the advert does not meet Career141 content and salary transparency policy."
-                    : next === "edits"
-                      ? "Please update the salary information and resubmit. The advert is paused while edits are made."
-                      : "Reviewed the live advert and company details. The job remains compliant with Career141 policy.",
-                );
-              }}
-            >
-              <option value="keep">Keep live — no policy breach</option>
-              <option value="edits">Request edits — pause advert</option>
-              <option value="remove">Remove job — close advert</option>
-            </Select>
-          </Field>
-          <Field label="Explanation sent to the employer" required>
-            <Textarea value={message} onChange={(e) => setMessage(e.target.value)} rows={3} />
-          </Field>
-          <div className="rounded-md border border-border bg-muted/30 p-2 text-[11px] leading-relaxed text-muted-foreground">
-            <p className="mb-1 flex items-center gap-1 font-semibold text-foreground">
-              <ShieldAlert className="h-3 w-3 text-warning" /> Effect
-            </p>
-            {action === "keep" && "The report is marked resolved and the advert stays live. The employer is informed."}
-            {action === "edits" && "The advert is paused and the employer can edit and relist after review."}
-            {action === "remove" && "The advert closes immediately and applicants see the vacancy closed. Payment records are retained."}
-            The decision and explanation are written to the audit log.
+          </Card>
+        ))}
+      </div>
+      {open && (
+        <Decide
+          job={open}
+          onClose={() => setOpen(null)}
+          onDone={(msg) => {
+            toast(msg);
+            setOpen(null);
+            setVersion((v) => v + 1);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function Decide({ job, onClose, onDone }: { job: { id: string; title: string }; onClose: () => void; onDone: (msg: string) => void }) {
+  const review = useLoad(() => getJobReview(job.id), [job.id]);
+  const [decision, setDecision] = React.useState<JobDecision>("KEEP");
+  const [reason, setReason] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState("");
+  const j = review.data;
+
+  const submit = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const r = await decideJob(job.id, decision, reason.trim());
+      onDone(`Done: the job is now ${words(r.status)}.`);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={job.title}
+      description={j ? `${j.company.name} · company level ${words(j.company.verificationLevel)}` : "Loading the job…"}
+      size="lg"
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button onClick={submit} disabled={busy || reason.trim().length < 5}>
+            {busy ? "Saving…" : "Save decision"}
+          </Button>
+        </>
+      }
+    >
+      {review.error && <Alert tone="destructive">{review.error}</Alert>}
+      {j && (
+        <div className="space-y-3 text-xs">
+          {j.holdReasons.length > 0 && (
+            <Alert tone="warning" title="Why it was held">
+              {j.holdReasons.map(words).join(", ")}
+            </Alert>
+          )}
+          <div className="flex flex-wrap gap-1.5">
+            <Badge>{words(j.status)}</Badge>
+            {j.employmentType && <Badge>{words(j.employmentType)}</Badge>}
+            {j.workplaceType && <Badge>{words(j.workplaceType)}</Badge>}
+            {j.salaryMin ? (
+              <Badge>
+                {j.salaryCurrency} {(j.salaryMin / 100).toLocaleString()}
+                {j.salaryMax ? ` – ${(j.salaryMax / 100).toLocaleString()}` : ""}
+              </Badge>
+            ) : null}
           </div>
-          {moderateJob && (
-            <LinkButton href={`/jobs/${moderateJob.id}`} variant="ghost" size="sm">
-              <ExternalLink className="h-3 w-3" /> Open public advert
-            </LinkButton>
+          {j.company.website && <p className="text-muted-foreground">Website: {j.company.website}</p>}
+          <p className="max-h-48 overflow-y-auto whitespace-pre-wrap rounded-md border border-border p-2 leading-relaxed">{j.description || "No description."}</p>
+          {j.reports.length > 0 && (
+            <div>
+              <p className="mb-1 font-semibold">Reports ({j.reports.length})</p>
+              {j.reports.map((r) => (
+                <p key={r.id} className="text-muted-foreground">
+                  {words(r.reason)}
+                  {r.details ? `: ${r.details}` : ""}
+                </p>
+              ))}
+            </div>
           )}
         </div>
-      </Modal>
-    </div>
+      )}
+      <div className="mt-3 grid gap-2 sm:grid-cols-3">
+        {DECISIONS.map((d) => (
+          <button
+            key={d.id}
+            type="button"
+            onClick={() => setDecision(d.id)}
+            className={`rounded-md border p-2 text-left text-xs ${decision === d.id ? "border-primary bg-primary-soft/40" : "border-border"}`}
+          >
+            <span className="font-semibold">{d.label}</span>
+            <span className="mt-0.5 block text-muted-foreground">{d.note}</span>
+          </button>
+        ))}
+      </div>
+      <Field label="Reason" hint="At least 5 characters. The client sees it, and it is saved in the audit log." className="mt-3">
+        <Textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} maxLength={500} />
+      </Field>
+      {error && (
+        <div className="mt-2">
+          <Alert tone="destructive">{error}</Alert>
+        </div>
+      )}
+    </Modal>
   );
 }

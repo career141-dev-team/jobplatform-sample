@@ -13,6 +13,8 @@ export interface AuthUser {
   realm: "main" | "staff";
   roles: string[];
   consentRequired: boolean;
+  /** Photo from Google or LinkedIn (https only). Display only: the API stores no photo. */
+  photoUrl?: string | null;
   /** The companies a client belongs to (empty until the company is set up). */
   companies?: { role: string; permissions: string[]; company: { id: string; name: string; slug: string } }[];
 }
@@ -72,10 +74,12 @@ export const useAuthStore = create<AuthState>((set) => ({
 }));
 
 /** Sends the browser to the backend sign-in; the backend brings it back to returnTo. Sign-up is the form in AuthPage. */
-export function startSignIn(area: Area, returnTo?: string) {
+export type Idp = "google" | "linkedin";
+export function startSignIn(area: Area, returnTo?: string, idp?: Idp) {
   const staff = area === "admin";
   setPendingRealm(staff ? "staff" : "main");
   const query = new URLSearchParams({ returnTo: returnTo ?? `/${area}` });
   if (area === "employer") query.set("as", "client");
+  if (idp && !staff) query.set("idp", idp); // the API sends the browser straight to Google or LinkedIn
   window.location.href = apiUrl(`${staff ? "/auth/staff/login" : "/auth/login"}?${query}`);
 }

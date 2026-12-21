@@ -47,3 +47,14 @@ Rules for the run:
 
 ## Result
 Run by: ______ Date: ______ Lines ticked: __ of __. Open lines and why: ______
+
+## 6. Google and LinkedIn (DEMO-11; needs the real keys on the server)
+Use a private window each time. Do not use a staff or `career141.com` email: those are refused.
+- [ ] New Google user: "Continue with Google" opens Google, comes back signed in, shows the consent screen once, lands on the candidate overview.
+- [ ] New LinkedIn user: the same with LinkedIn.
+- [ ] Profile: "Use my LinkedIn" fills the name and shows the photo; the name can be edited; "Save changes" keeps it after a reload.
+- [ ] Existing email: sign in with Google using an email that already has a password account; the page asks for that account's password; afterwards it is the same account (no second one in Admin or the profile).
+- [ ] Cancel on the Google page: back on the sign-in page with "Sign-in was cancelled."
+- [ ] A `career141.com` Google email is refused ("This account cannot sign in here.").
+- [ ] An account with no password (quick post only) tries Google with the same email: it fails with a clear message and no second account is made.
+- [ ] Employer tab, "Continue with Google" with the email of a job seeker account: "This email belongs to a job seeker account."

@@ -7,7 +7,7 @@ import { ArrowRight, BadgeCheck, Building2, ShieldCheck, Sparkles, UserRound } f
 import type { CountryCode } from "@/types";
 import { COUNTRIES } from "@/lib/utils";
 import { api, ApiError } from "@/lib/api";
-import { startSignIn, type Area } from "@/store/useAuthStore";
+import { startSignIn, type Area, type Idp } from "@/store/useAuthStore";
 import { Alert, Badge, Button, Card, Field, Input, Select, Tabs } from "@/components/shared/ui";
 
 type Mode = "signin" | "signup" | "admin";
@@ -50,6 +50,27 @@ export function Turnstile({ onToken }: { onToken: (t: string) => void }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return <div ref={ref} />;
+}
+
+/** Google and LinkedIn: the same real sign-in as the button below, but straight to the provider. A new person gets an account at once. */
+function SocialButtons({ area, next }: { area: Area; next?: string }) {
+  const providers: { id: Idp; label: string }[] = [
+    { id: "google", label: "Continue with Google" },
+    { id: "linkedin", label: "Continue with LinkedIn" },
+  ];
+  return (
+    <div className="mb-4 space-y-2">
+      {providers.map((p) => (
+        <Button key={p.id} variant="outline" className="w-full" onClick={() => startSignIn(area, next, p.id)}>
+          {p.label}
+        </Button>
+      ))}
+      <p className="text-center text-[11px] text-muted-foreground">By continuing you accept the Terms of Service and the Privacy Policy. New accounts confirm this once more after sign-in.</p>
+      <div className="flex items-center gap-2 pt-1 text-[11px] text-muted-foreground">
+        <span className="h-px flex-1 bg-border" /> or with your email <span className="h-px flex-1 bg-border" />
+      </div>
+    </div>
+  );
 }
 
 export function AuthPage() {
@@ -201,6 +222,8 @@ export function AuthPage() {
                 <Alert tone="destructive">{error}</Alert>
               </div>
             )}
+
+            {mode !== "admin" && step === "form" && <SocialButtons area={area} next={next} />}
 
             {(mode === "signin" || mode === "admin") && (
               <div className="space-y-3">

@@ -37,6 +37,8 @@ function showArea(user: AuthUser | null) {
 interface AuthState {
   ready: boolean;
   user: AuthUser | null;
+  /** The sign-in worked but the API refused the account (for example it was deleted). */
+  refused: boolean;
   load: () => Promise<void>;
   signOut: () => Promise<void>;
   signOutEverywhere: () => Promise<void>;
@@ -47,21 +49,28 @@ function forget() {
   clearToken();
   setRealm(null);
   showArea(null);
-  useAuthStore.setState({ user: null });
+  useAuthStore.setState({ user: null, refused: false });
 }
 
 export const useAuthStore = create<AuthState>((set) => ({
   ready: false,
   user: null,
+  refused: false,
   // After a page load or the return from /auth/callback: the cookie gives a token, the token gives the user.
   load: async () => {
     let user: AuthUser | null = null;
+    let refused = false;
     // A sign-in that just came back is tried first; if it failed, the session that was open before still counts.
     const previous = getRealm();
     for (const realm of new Set([takePendingRealm(), previous])) {
       if (!realm) continue;
       setRealm(realm);
-      if (await refreshToken()) user = await api<AuthUser>("/auth/me").catch(() => null);
+      if (await refreshToken()) {
+        user = await api<AuthUser>("/auth/me").catch((e) => {
+          refused = refused || (e instanceof ApiError && e.status === 401);
+          return null;
+        });
+      }
       if (user) break;
     }
     if (!user) {
@@ -69,7 +78,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       setRealm(null);
     }
     showArea(user);
-    set({ user, ready: true });
+    set({ user, ready: true, refused: !user && refused });
   },
   signOut: async () => {
     try {

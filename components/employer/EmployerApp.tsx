@@ -20,6 +20,7 @@ import { EmployerSettings } from "@/components/employer/EmployerSettings";
 export function EmployerApp({ slug }: { slug: string[] }) {
   const store = usePlatformStore();
   const user = useAuthStore((s) => s.user);
+  const refused = useAuthStore((s) => s.refused);
   const company = store.companies.find((c) => c.id === store.session.companyId);
 
   if (user && areaOf(user) !== "employer") return <NotAllowed />;
@@ -32,6 +33,11 @@ export function EmployerApp({ slug }: { slug: string[] }) {
             <Building2 className="h-5 w-5" />
           </div>
           <h1 className="text-base font-semibold">Employer sign in required</h1>
+          {refused && (
+            <p className="mt-2 rounded-md bg-destructive-soft px-3 py-2 text-xs text-destructive">
+              This account was deleted or is no longer active. If this is a mistake, contact support.
+            </p>
+          )}
           <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
             The employer workspace shows only your company's jobs, applications, messages and invoices.
           </p>

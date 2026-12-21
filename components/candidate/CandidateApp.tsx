@@ -20,6 +20,7 @@ import { JobDetailPage } from "@/components/shared/JobDetailPage";
 export function CandidateApp({ slug }: { slug: string[] }) {
   const store = usePlatformStore();
   const user = useAuthStore((s) => s.user);
+  const refused = useAuthStore((s) => s.refused);
   const candidate = store.candidates.find((c) => c.id === store.session.candidateId);
 
   if (user && areaOf(user) !== "candidate") return <NotAllowed />;
@@ -32,6 +33,11 @@ export function CandidateApp({ slug }: { slug: string[] }) {
             <UserRound className="h-5 w-5" />
           </div>
           <h1 className="text-base font-semibold">Candidate sign in required</h1>
+          {refused && (
+            <p className="mt-2 rounded-md bg-destructive-soft px-3 py-2 text-xs text-destructive">
+              This account was deleted or is no longer active. If this is a mistake, contact support.
+            </p>
+          )}
           <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
             Browse jobs freely as a guest, or sign in to apply, save roles, track applications and receive CV activity updates.
           </p>

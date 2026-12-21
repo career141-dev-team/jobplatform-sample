@@ -14,6 +14,8 @@ export interface AuthUser {
   realm: "main" | "staff";
   roles: string[];
   consentRequired: boolean;
+  /** The companies a client belongs to (empty until the company is set up). */
+  companies?: { role: string; permissions: string[]; company: { id: string; name: string; slug: string } }[];
 }
 
 export type Area = "candidate" | "employer" | "admin";

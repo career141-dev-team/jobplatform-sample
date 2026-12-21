@@ -20,7 +20,7 @@ One line per thing the UI has (or had) that the API does not do yet. Do not inve
 
 - Candidate sign-up had a "City" field; `POST /auth/register/candidate` has no city, so the field is gone (DEMO-04).
 - "Forgot password" had no endpoint in the API; it is on the Keycloak sign-in page, so the button is gone (DEMO-04).
-- A new client has no company yet and the API has no company-setup call the UI can use; `/company/setup` goes to `/employer` (DEMO-04).
+- A new client has no company yet and the API does have a company-setup call (`POST /companies`, wrongly missed here), now used by the company form in DEMO-08; `/company/setup` goes to `/employer` (DEMO-04).
 - Signed-in users are shown on the first sample candidate / company until the mock data is replaced in DEMO-10 (DEMO-04).
 - The demo role switcher and the demo reset button are gone: sign-in is real, and the sample data cannot be reset from the UI (DEMO-04).
 - The demo has no Terms or Privacy pages to link from the consent screen (DEMO-04).
@@ -40,3 +40,19 @@ One line per thing the UI has (or had) that the API does not do yet. Do not inve
 - Profile: there is no "six-month review" reminder or "profile views" count in the API, so the reminder banner and the views metric are removed.
 - Overview: recommended jobs and the profile bar are real. Applications, saved jobs and messages stay sample data until their tasks.
 - Delete account: signs the user out at once and the API erases the data after 30 days. Signing in again being refused is not yet tested end to end.
+
+## DEMO-08 (employer: post a job and pay)
+
+- Payment: PayHere and Stripe keys are empty on the demo server, so `POST /companies/{id}/orders` answers 503 PAYMENTS_NOT_CONFIGURED. The pay step then shows the invoice (from `POST /pricing/quote`) and the job stays "Awaiting payment", so no job can go live on the demo until a payment provider is set up. Redirect to PayHere / Stripe is built from the API's `checkout` answer but untested.
+- AI: `ANTHROPIC_API_KEY` is empty on the demo server, so "Suggest questions" answers AI_UNAVAILABLE. The button hides itself after that answer (the API has no "is AI on" call, so it shows until the first try).
+- Quick post: built with an email code only (the API also takes a phone code by WhatsApp, which is not connected on the demo). Posting by chat, pasted text or a poster is not built.
+- Wizard: no poster upload, campaigns, start date or "interview within" field, no quality tips (`GET .../tips`), and a saved draft shows its place by name only (choose again to change it). Salary is LKR per month only.
+- My jobs: lists the real jobs and drafts and continues a draft. Pause, close, renew, duplicate, boost and share are not built (the old sample buttons are gone for a signed-in client).
+- Credits: no "publish with a credit" path and no credits pill yet (`/credits`, `publish-with-credit`).
+- Company: the setup form asks only name, industry and size. Logo, about and website are on the sample company screen until DEMO-10.
+- The other employer screens (overview, applications, messages, billing, analytics) still show sample data.
+- Invoice step: it shows the lines, VAT and total, but not the company name and billing address a real invoice needs. It also does not show an order already paid or pending: "Pay or edit" stays on a job waiting for the payment webhook. The API refuses a second payment (ALREADY_PAID) and reuses the open order, so a double click is safe.
+- Quick post: the screen does not name the live-job limit for unverified companies (the API sends it as LIVE_JOB_LIMIT when reached). Needs a director decision: do level-0 jobs go live after the automatic check only, or does a person review new companies first? The proposal and the spec disagree.
+- Director decisions still open: whether salary is always shown to candidates (E-04 vs T-05); prices and VAT (B-02, B-04); PayHere plus bank transfer vs Stripe, and a manual-invoice path.
+- Not built, needed before launch: close a job with the "vacancy closed" message to applicants (E-19), the credits pill, role by chat, pasted text and poster reading (E-02, E-03).
+

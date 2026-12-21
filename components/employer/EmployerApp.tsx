@@ -16,13 +16,21 @@ import { EmployerAnalytics } from "@/components/employer/EmployerAnalytics";
 import { EmployerCompany } from "@/components/employer/EmployerCompany";
 import { EmployerBilling } from "@/components/employer/EmployerBilling";
 import { EmployerSettings } from "@/components/employer/EmployerSettings";
+import { CompanySetup, QuickPost } from "@/components/employer/CompanyStart";
+import { MyJobs } from "@/components/employer/MyJobs";
+import { PostJob } from "@/components/employer/PostJob";
 
 export function EmployerApp({ slug }: { slug: string[] }) {
   const store = usePlatformStore();
   const user = useAuthStore((s) => s.user);
+  const ready = useAuthStore((s) => s.ready);
   const company = store.companies.find((c) => c.id === store.session.companyId);
+  // DEMO-08: a signed-in client's own company and jobs are real; the other screens still show sample data until DEMO-10.
+  const companyId = user?.companies?.[0]?.company.id;
 
   if (user && areaOf(user) !== "employer") return <NotAllowed />;
+  if (user && !companyId) return <CompanySetup />;
+  if (!user && ready && slug[0] === "jobs" && slug[1] === "new") return <QuickPost />;
 
   if (store.session.role !== "employer" || !company) {
     return (
@@ -38,6 +46,9 @@ export function EmployerApp({ slug }: { slug: string[] }) {
           <div className="mt-4 flex flex-col justify-center gap-2 sm:flex-row">
             <Link href="/auth?intent=employer" className={buttonClass("primary", "md")}>
               <LogIn className="h-4 w-4" /> Sign in
+            </Link>
+            <Link href="/employer/jobs/new" className={buttonClass("outline", "md")}>
+              Quick post, no account
             </Link>
           </div>
         </Card>
@@ -61,6 +72,10 @@ export function EmployerApp({ slug }: { slug: string[] }) {
       case undefined:
         return <EmployerOverview company={company} />;
       case "jobs":
+        if (companyId) {
+          if (id) return <PostJob companyId={companyId} jobId={id === "new" ? undefined : id} />;
+          return <MyJobs companyId={companyId} />;
+        }
         if (id === "new") return <VacancyBuilder company={company} />;
         if (id) return <VacancyBuilder company={company} jobId={id} />;
         return <EmployerJobs company={company} />;

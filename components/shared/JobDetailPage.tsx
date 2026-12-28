@@ -168,7 +168,7 @@ function JobView({ job, mode }: { job: PublicJob; mode: "public" | "candidate" }
                     <Send className="h-4 w-4" /> Apply now
                   </Button>
                 )}
-                {isCandidate && <SaveJobButton jobId={job.id} />}
+                {isCandidate && <SaveJobButton jobId={job.uuid} />}
                 <Button variant="outline" onClick={() => setShareOpen(true)}>
                   <Share2 className="h-4 w-4" /> Share
                 </Button>
@@ -385,7 +385,7 @@ function JobView({ job, mode }: { job: PublicJob; mode: "public" | "candidate" }
       )}
 
       <ApplySignInPrompt open={signInOpen} onClose={() => setSignInOpen(false)} job={job} />
-      {isCandidate && <ApplyDialog job={{ id: job.id, title: job.title }} open={applyOpen} onClose={() => setApplyOpen(false)} />}
+      {isCandidate && <ApplyDialog job={{ id: job.uuid, title: job.title }} open={applyOpen} onClose={() => setApplyOpen(false)} />}
 
       <Modal
         open={shareOpen}

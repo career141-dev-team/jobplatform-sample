@@ -105,7 +105,7 @@ const colorOf = (key: string) => COLORS[[...key].reduce((a, c) => a + c.charCode
 const nameOf = (v: string | { name: string }) => (typeof v === "string" ? v : v.name);
 
 /** A job that came from the API: it carries its company, so no sample store is needed to draw it. */
-export type PublicJob = Job & { api: true; company: Company };
+export type PublicJob = Job & { api: true; company: Company; uuid: string };
 
 type CompanyInput = Pick<RawCompanyLite, "slug" | "name"> & Partial<Omit<RawCompany, "slug" | "name">> & { industry?: string | { name: string } | null };
 export function toCompany(c: CompanyInput): Company {
@@ -145,6 +145,7 @@ export function toJob(raw: RawJob): PublicJob {
     api: true,
     company,
     id: raw.slug, // the API takes the slug in place of the id
+    uuid: raw.id, // ...except the save and apply calls, which take only the real id
     title: raw.title,
     companyId: company.id,
     jobFunction: raw.jobFunction?.name ?? "",

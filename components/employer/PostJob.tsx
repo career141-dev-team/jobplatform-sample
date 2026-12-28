@@ -133,6 +133,7 @@ export function PostJob({ companyId, jobId: startId }: { companyId: string; jobI
     getJobDraft(companyId, startId).then(
       (j) => {
         absorb(j);
+        if (j.status === "AWAITING_PAYMENT") setStep(4);
         setF((x) => ({
           ...x,
           title: j.title ?? "",
@@ -537,6 +538,8 @@ function Pay({
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
   const [invoice, setInvoice] = React.useState(false);
+  const [closesEarly, setClosesEarly] = React.useState<number | boolean>(false); // the paid days
+  const [shortRun, setShortRun] = React.useState(false);
 
   React.useEffect(() => {
     getPackages().then(
@@ -562,13 +565,16 @@ function Pay({
         const j = await submitJob(companyId, jobId); // DRAFT -> AWAITING_PAYMENT: holds the place until paid
         setStatus(j.status);
       }
-      const { checkout } = await createOrder(companyId, { packageCode: code, jobId, billingEmail: billing.trim() });
+      const { checkout } = await createOrder(companyId, { packageCode: code, jobId, billingEmail: billing.trim(), acceptShorterRun: shortRun });
       goToCheckout(checkout);
     } catch (e) {
       if (e instanceof ApiError && e.code === "PAYMENTS_NOT_CONFIGURED") {
         setStatus("AWAITING_PAYMENT");
         setInvoice(true);
-      } else setError(errorText(e));
+      } else {
+        if (e instanceof ApiError && e.code === "CLOSING_DATE_BEFORE_PAID_DAYS") setClosesEarly((e.details as { jobDays?: number })?.jobDays ?? true);
+        setError(errorText(e));
+      }
     } finally {
       setBusy(false);
     }
@@ -577,8 +583,8 @@ function Pay({
   const editAgain = async () => {
     setBusy(true);
     try {
-      await cancelCheckout(companyId, jobId);
-      setStatus("DRAFT");
+      const j = await cancelCheckout(companyId, jobId);
+      setStatus(j.status);
       setInvoice(false);
       onBack();
     } catch (e) {
@@ -628,7 +634,16 @@ function Pay({
         <>
           {packages && packages.length === 0 && <Alert tone="warning">No packages are available yet. Please contact us.</Alert>}
           <Field label="Package">
-            <Select value={code} onChange={(e) => setCode(e.target.value)} disabled={!packages}>
+            <Select
+              value={code}
+              onChange={(e) => {
+                setCode(e.target.value);
+                setClosesEarly(false); // another package means other days: ask again
+                setShortRun(false);
+                setError("");
+              }}
+              disabled={!packages}
+            >
               {(packages ?? []).map((p) => (
                 <option key={p.code} value={p.code}>
                   {p.name} ({money(p.price)})
@@ -641,11 +656,23 @@ function Pay({
             <Input type="email" value={billing} onChange={(e) => setBilling(e.target.value)} />
           </Field>
           <p className="text-[11px] text-muted-foreground">Every new job is checked before it goes live. If we need to look closer, we will tell you.</p>
+          {closesEarly && (
+            <label className="flex items-center gap-2 text-xs">
+              <input type="checkbox" checked={shortRun} onChange={(e) => setShortRun(e.target.checked)} />
+              Run less than {typeof closesEarly === "number" ? `${closesEarly} days` : "the paid days"}, until {summary.closingDate}. The price stays the same.
+            </label>
+          )}
           <div className="flex flex-wrap justify-between gap-2">
             <div className="flex gap-2">
-              <Button variant="ghost" onClick={onBack}>
-                Back
-              </Button>
+              {status === "AWAITING_PAYMENT" ? (
+                <Button variant="ghost" disabled={busy} onClick={editAgain}>
+                  Edit the vacancy again
+                </Button>
+              ) : (
+                <Button variant="ghost" onClick={onBack}>
+                  Back
+                </Button>
+              )}
               <Button variant="outline" onClick={onLater}>
                 Save and pay later
               </Button>

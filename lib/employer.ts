@@ -7,7 +7,7 @@ export interface Money {
   currency: string;
 }
 export const money = (m: Money | null | undefined) =>
-  m ? `${m.currency} ${(m.amount / 100).toLocaleString("en-LK", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}` : "On request";
+  m ? `${m.currency} ${(m.amount / 100).toLocaleString("en-LK", { minimumFractionDigits: m.amount % 100 ? 2 : 0, maximumFractionDigits: 2 })}` : "On request";
 
 // ---------- company ----------
 export const createCompany = (body: { name: string; countryCode: string; industryId?: string; size?: string }) =>
